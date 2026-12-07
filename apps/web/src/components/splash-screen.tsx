@@ -26,7 +26,7 @@ export function SplashScreen() {
   if (phase === "gone") return null;
 
   return (
-    <div className={`gs-splash ${phase === "fade" ? "gs-splash--out" : ""}`} role="status" aria-live="polite" aria-label="Carregando GoStock.IA">
+    <div className={`gs-splash ${phase === "fade" ? "gs-splash--out" : ""}`} role="status" aria-live="polite" aria-label="Carregando GoMoney">
       <div className="gs-splash__glow" />
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" className="gs-splash__crystal" aria-hidden="true">
         <defs>
@@ -60,7 +60,7 @@ export function SplashScreen() {
         </g>
       </svg>
       <p className="gs-splash__brand">
-        GoStock<span>.IA</span>
+        GoMoney<span>.IA</span>
       </p>
       <p className="gs-splash__hint">Iniciando o terminal…</p>
       <div className="gs-splash__bar">
