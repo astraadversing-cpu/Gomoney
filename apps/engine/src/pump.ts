@@ -184,7 +184,18 @@ export class PumpRoom {
   }
 
   private async alert(level: string, type: string, title: string, body: string, data: Record<string, unknown>) {
-    await this.db.from("alerts").insert({ user_id: await this.owner(), level, type, title: `PUMP · ${title}`, body, data: { ...data, room: "pump" } });
+    const userId = await this.owner();
+    const alertTitle = `PUMP · ${title}`;
+    // A persisted guard can be observed by more than one worker/restart. Deduplicate the same
+    // global-liquidation notice in the database so it does not spam the owner every 5 seconds.
+    if (type === "EQUITY_LIQUIDATION") {
+      const since = new Date(Date.now() - 30 * 60_000).toISOString();
+      const { data: recent } = await this.db.from("alerts").select("id")
+        .eq("user_id", userId).eq("type", type).eq("title", alertTitle)
+        .gte("created_at", since).limit(1).maybeSingle();
+      if (recent) return;
+    }
+    await this.db.from("alerts").insert({ user_id: userId, level, type, title: alertTitle, body, data: { ...data, room: "pump" } });
   }
 
   private think(text: string) {
