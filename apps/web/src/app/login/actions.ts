@@ -63,6 +63,14 @@ export async function login(_prev: LoginState, form: FormData): Promise<LoginSta
     // If another request created the owner at the same time, continue to password sign-in.
     // Never reset or overwrite an existing account's password here.
     if (createError && !/already registered|already exists/i.test(createError.message)) {
+      // Keep the user-facing message generic; emit only Supabase's diagnostic metadata to
+      // Railway runtime logs so configuration errors can be fixed without exposing secrets.
+      console.error("[GoMoney] first-owner provisioning failed", {
+        name: createError.name,
+        status: createError.status,
+        code: createError.code,
+        message: createError.message,
+      });
       return { error: "Não foi possível criar o acesso inicial. Confira a configuração privada do Supabase na Railway." };
     }
 
