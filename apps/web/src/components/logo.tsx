@@ -3,10 +3,9 @@ export function Logo({ size = "md" }: { size?: "md" | "lg" }) {
   const mark = size === "lg" ? 40 : 28;
   return (
     <div className="flex items-center gap-2.5 select-none">
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/logo-128.png?v=crypto" alt="" width={mark} height={mark} className="rounded-lg ring-1 ring-[#A8F02E]/50 shadow-[0_0_14px_rgba(168,240,46,0.35)]" />
+      <span style={{ width: mark, height: mark }} className="rounded-lg bg-[#16c65a] text-white grid place-items-center font-bold text-[11px] tracking-tight shadow-[0_0_14px_rgba(22,198,90,0.25)]">GO</span>
       <span className={`${text} font-semibold tracking-tight`}>
-        GoStock<span className="text-[#D9FF47]">.IA</span>
+        GoMoney<span className="text-[#D9FF47]">.</span>
       </span>
     </div>
   );
