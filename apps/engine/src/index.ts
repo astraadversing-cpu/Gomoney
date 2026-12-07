@@ -18,7 +18,10 @@ import { SmartMoney } from "./smartmoney.ts";
 import { PumpRoom } from "./pump.ts";
 import { Earn } from "./earn.ts";
 
-const VERSION = "1.0.0";
+const VERSION = "1.0.1";
+// Compatibilidade com os nomes já cadastrados no Railway; não é necessário copiar nem expor segredos.
+if (!process.env.JUPITER_API_KEY && process.env.CHAVE_API_JUPITER) process.env.JUPITER_API_KEY = process.env.CHAVE_API_JUPITER;
+if (!process.env.OPENAI_API_KEY && process.env.CHAVE_API_OPENAI) process.env.OPENAI_API_KEY = process.env.CHAVE_API_OPENAI;
 const WORKER_ID = process.env.WORKER_ID ?? "engine-1";
 const COMMAND_POLL_MS = 2_000;
 
