@@ -222,36 +222,6 @@ export default async function PumpPage() {
         </Panel>
 
       </div>
-            <div className="rounded-xl border border-line p-3">
-              <p className="text-[11px] text-muted">SOL disponível</p>
-              <p className="font-mono text-[17px]">{pumpSol.toFixed(4)}</p>
-            </div>
-          </div>
-          <p className="text-[12px] text-muted mb-3">Saque independente: o valor sai diretamente da carteira da Sala Pump, sem passar pela carteira inicial.</p>
-          {!destinationActive && (
-            <div className="rounded-xl border border-[#f5a524]/40 bg-[#f5a524]/5 p-3 mb-3">
-              <p className="text-[12px] text-[#f5c46b]">
-                {withdrawalDest ? `O destino cadastrado libera em ${fmtDateTime(withdrawalDest.active_from)}.` : "Cadastre um endereço de saque na página Carteira. Por segurança, ele libera após 24 horas."}
-              </p>
-              <Link href="/carteira" className="text-[12px] underline mt-2 inline-block">Cadastrar ou consultar destino de saque</Link>
-            </div>
-          )}
-          {!pumpEngineReady && (
-            <p className="text-[12px] text-[#f5c46b] mb-3">Motor da Sala Pump offline ou carteira indisponível. O botão fica bloqueado para não reservar seu saldo sem possibilidade de envio.</p>
-          )}
-          <PumpWithdrawForm maxUsdc={pumpUsdc} maxSol={pumpSol} disabled={!pumpWallet || !destinationActive || !pumpEngineReady} />
-          {withdrawals && withdrawals.length > 0 && (
-            <ul className="text-[12px] space-y-1 border-t border-line pt-2 mt-3">
-              {withdrawals.map((w) => (
-                <li key={w.id} className="flex justify-between gap-2">
-                  <span className="text-muted">{fmtDateTime(w.requested_at)} · {WD_STATUS[w.status] ?? w.status}</span>
-                  <span className="font-mono">{w.asset === "SOL" ? n(w.amount).toFixed(4) : n(w.amount).toFixed(2)} {w.asset}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Panel>
-      </div>
     </>
   );
 }
