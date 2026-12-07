@@ -77,10 +77,6 @@ export default async function PumpPage() {
       <PageHeader title="Sala Pump" subtitle="Robô de IA com metas sobre o patrimônio total, proteção móvel de 20% e carteira independente" />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <section className="panel p-5 lg:col-span-2 relative overflow-hidden">
-          <PumpHero />
-        </section>
-
         <Panel title="Minha carteira · Trading" icon={Wallet}>
           <p className="text-[26px] font-semibold font-mono">{usd(mainTotalUsd)}</p>
           <p className="text-[13px] text-muted font-mono">{mainTotalBrl == null ? "Cotação BRL indisponível" : `R$ ${mainTotalBrl.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}</p>
@@ -91,6 +87,10 @@ export default async function PumpPage() {
           <p className="text-[11px] text-muted mt-3">Carteira principal da tela inicial. O saldo da Sala Pump permanece separado.</p>
           <Link href="/carteira" className="text-[12px] underline mt-3 inline-block">Abrir carteira completa · depósitos e conferência on-chain</Link>
         </Panel>
+
+        <section className="panel p-5 lg:col-span-2 relative overflow-hidden">
+          <PumpHero />
+        </section>
 
         <Panel title="Robô Pump" icon={Bot}>
           <PumpEngineStats />
