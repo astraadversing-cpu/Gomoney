@@ -52,6 +52,7 @@ export default async function WalletPage() {
 
   const b = (account: string, asset: string) => n(balances?.find((r) => r.account === account && r.asset === asset)?.amount);
   const availUsdc = b("available", "USDC");
+  const earnUsdc = b("earn", "USDC");
   const availSol = b("available", "SOL");
   const inPositions = b("positions", "USDC");
   const withdrawingUsdc = b("withdrawing", "USDC");
@@ -64,7 +65,8 @@ export default async function WalletPage() {
 
   const usdTxt = (v: number | null) => (v == null ? "—" : `US$ ${v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
   const brlTxt = (v: number | null) => (v == null || brl == null ? "R$ indisponível" : `R$ ${(v * brl).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
-  const totalUsd = availUsdc + inPositions + withdrawingUsdc + (solUsd != null ? (availSol + withdrawingSol) * solUsd : 0);
+  // Patrimônio total inclui o USDC aplicado no Jupiter Lend (conta earn), além do saldo livre e demais ativos.
+  const totalUsd = availUsdc + earnUsdc + inPositions + withdrawingUsdc + (solUsd != null ? (availSol + withdrawingSol) * solUsd : 0);
 
   const qr = trading
     ? await QRCode.toString(trading.address, { type: "svg", margin: 1, width: 180, color: { dark: "#e8eefb", light: "#00000000" } })
@@ -72,6 +74,7 @@ export default async function WalletPage() {
 
   const rows: [string, React.ReactNode, React.ReactNode][] = [
     ["Disponível para operar", `${availUsdc.toFixed(2)} USDC`, brlTxt(availUsdc)],
+    ["Aplicado no Jupiter Lend", usdTxt(earnUsdc), brlTxt(earnUsdc)],
     ["Em posições (custo)", usdTxt(inPositions), brlTxt(inPositions)],
     ["SOL para taxas", `${availSol.toFixed(4)} SOL`, solUsd != null ? usdTxt(availSol * solUsd) : "—"],
     ["Em saque", `${withdrawingUsdc.toFixed(2)} USDC · ${withdrawingSol.toFixed(4)} SOL`, ""],
