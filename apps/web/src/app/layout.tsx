@@ -9,7 +9,7 @@ export const metadata: Metadata = {
   description: "GoMoney · plataforma privada",
   robots: { index: false, follow: false },
   appleWebApp: { capable: true, title: "GoMoney", statusBarStyle: "black-translucent" },
-  icons: { icon: [{ url: "/favicon-48.png?v=crypto", sizes: "48x48", type: "image/png" }, { url: "/icon-192.png?v=crypto", sizes: "192x192", type: "image/png" }], apple: "/apple-touch-icon.png?v=crypto" },
+  icons: { icon: "/gomoney-icon.svg", apple: "/gomoney-icon.svg" },
   manifest: "/manifest.webmanifest",
 };
 
