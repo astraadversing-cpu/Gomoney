@@ -1,12 +1,10 @@
 import Link from "next/link";
-import QRCode from "qrcode";
-import { ArrowDownToLine, ArrowUpFromLine, Bot, BrainCircuit, FlaskConical, History, Rocket, ShieldAlert, Wallet } from "lucide-react";
+import { Bot, BrainCircuit, FlaskConical, History, Rocket, ShieldAlert, Wallet } from "lucide-react";
 import { PUMP_EXIT, PUMP_RULES, refundableRentUsd, type PumpStudy, type WorkerInfo } from "@gostock/core";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { Empty, PageHeader, Panel, fmtDateTime } from "@/components/ui";
 import { createSupabaseServer } from "@/lib/supabase/server";
-import { CopyAddress } from "../carteira/wallet-forms";
-import { ClosePosition, PumpToggle, PumpWithdrawForm } from "./forms";
+import { ClosePosition, PumpToggle } from "./forms";
 import { PumpEngineStats, PumpHero } from "./hero";
 
 export const dynamic = "force-dynamic";
@@ -22,21 +20,16 @@ const DECISION: Record<string, { label: string; cls: string }> = {
   rejected: { label: "IA VETOU", cls: "text-[#f5a524] border-[#f5a524]/40" },
   vetoed: { label: "FORA", cls: "text-muted border-line" },
 };
-const WD_STATUS: Record<string, string> = { reserved: "reservado", submitted: "enviado", finalized: "concluído", failed: "falhou (estornado)", requested: "aguardando" };
 
 export default async function PumpPage() {
   const supabase = await createSupabaseServer();
   const now = Date.now();
-  const [{ data: ps }, { data: wallets }, { data: pumpBalances }, { data: mainBalances }, { data: open }, { data: closed }, { data: cands }, { data: withdrawals }, { data: deposits }, { data: settings }, { data: studyRow }, { data: hb }] = await Promise.all([
+  const [{ data: ps }, { data: pumpBalances }, { data: open }, { data: closed }, { data: cands }, { data: settings }, { data: studyRow }, { data: hb }] = await Promise.all([
     supabase.from("pump_settings").select("enabled").maybeSingle(),
-    supabase.from("wallets").select("kind,address,active_from,revoked_at,created_at").in("kind", ["pump", "withdrawal"]).is("revoked_at", null),
-    supabase.from("pump_balances").select("account,asset,amount"),
     supabase.from("balances").select("account,asset,amount"),
     supabase.from("pump_positions").select("id,mint,symbol,name,status,cost_usd,cost_basis_usd,last_value_usd,peak_value_usd,score,entry_reason,opened_at,graduated,target_usd,realized_pnl_usd,fees_usd,rent_reclaimed_at,partials").in("status", ["open", "closing", "exit_stuck"]).order("opened_at", { ascending: false }),
     supabase.from("pump_positions").select("id,mint,symbol,cost_usd,realized_pnl_usd,exit_reason,opened_at,closed_at").eq("status", "closed").order("closed_at", { ascending: false }).limit(15),
     supabase.from("pump_candidates").select("id,mint,symbol,name,score,decision,reasons,ai,size_usd,created_at").order("created_at", { ascending: false }).limit(15),
-    supabase.from("pump_withdrawals").select("id,asset,amount,status,error,requested_at").order("requested_at", { ascending: false }).limit(5),
-    supabase.from("pump_deposits").select("id,asset,amount,detected_at").order("detected_at", { ascending: false }).limit(5),
     supabase.from("settings").select("real_trading_unlocked").maybeSingle(),
     supabase.from("pump_study").select("at,result").maybeSingle(),
     supabase.from("worker_heartbeats").select("info,last_seen").order("last_seen", { ascending: false }).limit(1).maybeSingle(),
@@ -52,20 +45,7 @@ export default async function PumpPage() {
     ["Z", "Resto do mercado (comparação)"],
   ];
 
-  const pumpWallet = wallets?.find((w) => w.kind === "pump");
-  const withdrawalDest = wallets?.filter((w) => w.kind === "withdrawal").sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0] ?? null;
-  const destinationActive = Boolean(withdrawalDest && Date.parse(withdrawalDest.active_from) <= now);
-  const lastHeartbeat = hb?.last_seen ? Date.parse(String(hb.last_seen)) : 0;
-  const pumpEngineReady = lastHeartbeat > 0 && now - lastHeartbeat <= 90_000 && info.pump?.wallet?.status === "ready";
   const pumpAvailable = (asset: string) => n(pumpBalances?.find((r) => r.account === "available" && r.asset === asset)?.amount);
-  const pumpUsdc = pumpAvailable("USDC");
-  const pumpSol = pumpAvailable("SOL");
-  const mainAvailable = (asset: string) => n(mainBalances?.find((r) => r.account === "available" && r.asset === asset)?.amount);
-  const mainUsdc = mainAvailable("USDC");
-  const mainSol = mainAvailable("SOL");
-  const mainTotalUsd = mainUsdc + mainSol * (info.fx?.sol_usd ?? 0);
-  const mainTotalBrl = info.fx?.usd_brl != null ? mainTotalUsd * info.fx.usd_brl : null;
-  const qr = pumpWallet ? await QRCode.toString(pumpWallet.address, { type: "svg", margin: 1, width: 168, color: { dark: "#e8eefb", light: "#00000000" } }) : null;
 
   const closedRows = closed ?? [];
   const wins = closedRows.filter((r) => n(r.realized_pnl_usd) > 0).length;
@@ -74,22 +54,12 @@ export default async function PumpPage() {
   return (
     <>
       <AutoRefresh everyMs={10_000} />
-      <PageHeader title="Sala Pump" subtitle="Robô de IA com metas sobre o patrimônio total, proteção móvel de 20% e carteira independente" />
+      <PageHeader title="Sala Pump" subtitle="Robô de IA com metas sobre o patrimônio total, proteção móvel de 20% e uma única carteira compartilhada" />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <Panel title="Minha carteira · Trading" icon={Wallet}>
-          <p className="text-[26px] font-semibold font-mono">{usd(mainTotalUsd)}</p>
-          <p className="text-[13px] text-muted font-mono">{mainTotalBrl == null ? "Cotação BRL indisponível" : `R$ ${mainTotalBrl.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}</p>
-          <dl className="space-y-3 text-[13px] mt-4">
-            <div className="flex justify-between gap-3"><dt className="text-muted">Disponível para operar</dt><dd className="font-mono">{mainUsdc.toFixed(2)} USDC</dd></div>
-            <div className="flex justify-between gap-3"><dt className="text-muted">SOL para taxas</dt><dd className="font-mono">{mainSol.toFixed(4)} SOL</dd></div>
-          </dl>
-          <p className="text-[11px] text-muted mt-3">Carteira principal da tela inicial. O saldo da Sala Pump permanece separado.</p>
-          <Link href="/carteira" className="text-[12px] underline mt-3 inline-block">Abrir carteira completa · depósitos e conferência on-chain</Link>
-        </Panel>
-
-        <section className="panel p-5 lg:col-span-2 relative overflow-hidden">
+        <section className="panel p-5 lg:col-span-3 relative overflow-hidden">
           <PumpHero />
+          <Link href="/carteira" className="text-[12px] underline mt-4 inline-block">Gerenciar depósitos, conversões e saques da carteira</Link>
         </section>
 
         <Panel title="Robô Pump" icon={Bot}>
@@ -143,34 +113,6 @@ export default async function PumpPage() {
                 );
               })}
             </ul>
-          )}
-        </Panel>
-
-        <Panel title="Depositar na Sala Pump" icon={ArrowDownToLine}>
-          {pumpWallet ? (
-            <div className="space-y-3">
-              {qr && <div className="mx-auto w-fit rounded-xl border border-line p-2" dangerouslySetInnerHTML={{ __html: qr }} />}
-              <p className="font-mono text-[12px] break-all text-center">{pumpWallet.address}</p>
-              <CopyAddress address={pumpWallet.address} />
-              <p className="text-[12px] text-muted">
-                Rede <b>Solana</b>. Envie SOL e/ou USDC. Com o robô ligado, o SOL acima de {PUMP_RULES.reserveSol} SOL vira USDC sozinho (o resto fica para taxas). Este endereço é só da Sala Pump: não
-                mexe no saldo da tela inicial. O robô dimensiona cada entrada conforme o estudo histórico, o saldo disponível e os custos reais.
-              </p>
-              {deposits && deposits.length > 0 && (
-                <ul className="text-[12px] space-y-1 border-t border-line pt-2">
-                  {deposits.map((d) => (
-                    <li key={d.id} className="flex justify-between">
-                      <span className="text-muted">{fmtDateTime(d.detected_at)}</span>
-                      <span className="font-mono text-[#1fd17a]">+{d.asset === "SOL" ? n(d.amount).toFixed(4) : n(d.amount).toFixed(2)} {d.asset}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          ) : (
-            <Empty icon={Wallet} title="Carteira sendo criada">
-              O motor cria a carteira da Sala Pump no próximo início (até 2 min após a publicação). O endereço aparece aqui.
-            </Empty>
           )}
         </Panel>
 
@@ -281,12 +223,7 @@ export default async function PumpPage() {
           )}
         </Panel>
 
-        <Panel title="Sacar saldo da Sala Pump" icon={ArrowUpFromLine}>
-          <div className="grid grid-cols-2 gap-3 mb-3">
-            <div className="rounded-xl border border-line p-3">
-              <p className="text-[11px] text-muted">USDC disponível</p>
-              <p className="font-mono text-[17px]">{pumpUsdc.toFixed(2)}</p>
-            </div>
+      </div>
             <div className="rounded-xl border border-line p-3">
               <p className="text-[11px] text-muted">SOL disponível</p>
               <p className="font-mono text-[17px]">{pumpSol.toFixed(4)}</p>
