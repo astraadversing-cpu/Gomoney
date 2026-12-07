@@ -13,7 +13,7 @@ export default async function LoginPage() {
     <main className="auth-shell">
       <div className="auth-card">
         <Logo size="lg" />
-        <p className="text-[13px] text-muted mt-2 mb-8">Terminal privado · acesso restrito ao proprietário</p>
+        <p className="text-[13px] text-muted mt-2 mb-8">GoMoney · acesso privado</p>
         <LoginForm />
       </div>
     </main>
