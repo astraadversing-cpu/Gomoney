@@ -8,7 +8,7 @@ Arquitetura e plano completo: documento "GoMoney.IA — Arquitetura Técnica e P
 
 | Pasta | O que é | Onde roda |
 | --- | --- | --- |
-| `apps/web` | Terminal Next.js (login, 2FA, painel, STOP BOT) | Vercel |
+| `apps/web` | Aplicação Next.js (login, 2FA, painel, STOP BOT) | Railway (`gomoney-web`) |
 | `apps/engine` | Worker 24/7 (heartbeat, comandos; Hunter nas próximas etapas) | Railway |
 | `packages/core` | Regras compartilhadas (status do bot, modos, política de senha) | ambos |
 | `supabase/migrations` | Esquema do banco, RLS e funções | Supabase (São Paulo) |
@@ -24,10 +24,10 @@ Arquitetura e plano completo: documento "GoMoney.IA — Arquitetura Técnica e P
 
 ## Primeiro acesso
 
-1. Na Vercel, defina `OWNER_INITIAL_PASSWORD` (Settings → Environment Variables) e faça redeploy.
-2. Abra a URL, entre com `sacuringa@gmail.com` e essa senha. A conta é criada e um e-mail de confirmação é enviado.
-3. Confirme pelo link, entre de novo, cadastre o 2FA no app autenticador e defina a senha definitiva.
-4. Apague `OWNER_INITIAL_PASSWORD` da Vercel.
+1. No serviço `gomoney-web` da Railway, mantenha `OWNER_EMAIL`, `OWNER_INITIAL_PASSWORD`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` e `SUPABASE_SERVICE_ROLE_KEY` configuradas.
+2. Abra `https://gomoney.up.railway.app` e entre com o e-mail do proprietário e a senha inicial. O servidor cria a conta com confirmação de e-mail já validada, sem enviar mensagem.
+3. O login abre o fluxo de 2FA; cadastre o aplicativo autenticador e depois defina a senha definitiva.
+4. Depois de concluir e testar o primeiro acesso, remova `OWNER_INITIAL_PASSWORD` da Railway. Mantenha a chave administrativa apenas no servidor.
 
 ## Worker no Railway
 
