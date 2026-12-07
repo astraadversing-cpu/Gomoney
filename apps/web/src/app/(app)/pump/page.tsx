@@ -24,9 +24,10 @@ const DECISION: Record<string, { label: string; cls: string }> = {
 export default async function PumpPage() {
   const supabase = await createSupabaseServer();
   const now = Date.now();
-  const [{ data: ps }, { data: open }, { data: closed }, { data: cands }, { data: settings }, { data: studyRow }, { data: hb }] = await Promise.all([
+  const [{ data: ps }, { data: pumpOpen }, { data: tradingOpen }, { data: closed }, { data: cands }, { data: settings }, { data: studyRow }, { data: hb }] = await Promise.all([
     supabase.from("pump_settings").select("enabled").maybeSingle(),
     supabase.from("pump_positions").select("id,mint,symbol,name,status,cost_usd,cost_basis_usd,last_value_usd,peak_value_usd,score,entry_reason,opened_at,graduated,target_usd,realized_pnl_usd,fees_usd,rent_reclaimed_at,partials").in("status", ["open", "closing", "exit_stuck"]).order("opened_at", { ascending: false }),
+    supabase.from("positions").select("id,mint,symbol,status,cost_basis_usd,last_value_usd,realized_pnl_usd,fees_usd,rent_reclaimed_at,entry_reason,opened_at").neq("mode", "paper").in("status", ["open", "closing", "exit_stuck"]).order("opened_at", { ascending: false }),
     supabase.from("pump_positions").select("id,mint,symbol,cost_usd,realized_pnl_usd,exit_reason,opened_at,closed_at").eq("status", "closed").order("closed_at", { ascending: false }).limit(15),
     supabase.from("pump_candidates").select("id,mint,symbol,name,score,decision,reasons,ai,size_usd,created_at").order("created_at", { ascending: false }).limit(15),
     supabase.from("settings").select("real_trading_unlocked").maybeSingle(),
@@ -49,6 +50,12 @@ export default async function PumpPage() {
   const wins = closedRows.filter((r) => n(r.realized_pnl_usd) > 0).length;
   const pnl = closedRows.reduce((a, r) => a + n(r.realized_pnl_usd), 0);
 
+  // A GoMoney usa uma carteira compartilhada: exibe juntas as posições da Sala Pump e do Trading.
+  const openRows = [
+    ...(tradingOpen ?? []).map((p) => ({ ...p, source: "trading" as const, name: null, graduated: null })),
+    ...(pumpOpen ?? []).map((p) => ({ ...p, source: "pump" as const })),
+  ].sort((a, b) => Date.parse(b.opened_at) - Date.parse(a.opened_at));
+
   return (
     <>
       <AutoRefresh everyMs={10_000} />
@@ -69,27 +76,27 @@ export default async function PumpPage() {
           <p className="text-[12px] text-muted mt-3">Desligar bloqueia compras novas. Não vende nada: as posições abertas continuam com stop, meta e saída de emergência.</p>
         </Panel>
 
-        <Panel title={`Posições abertas · ${open?.length ?? 0}`} icon={Rocket} className="lg:col-span-2" action={open && open.length > 1 ? <ClosePosition id={null} label="Encerrar todas" /> : undefined}>
-          {!open?.length ? (
+        <Panel title={`Posições abertas · ${openRows.length}`} icon={Rocket} className="lg:col-span-2" action={pumpOpen && pumpOpen.length > 1 && tradingOpen?.length === 0 ? <ClosePosition id={null} label="Encerrar todas" /> : undefined}>
+          {!openRows.length ? (
             <Empty icon={Rocket} title="Nenhuma posição aberta">
               Quando o robô comprar, cada moeda aparece aqui com o valor de venda ao vivo.
             </Empty>
           ) : (
             <ul className="divide-y divide-line/70">
-              {open.map((p) => {
+              {openRows.map((p) => {
                 const basis = n(p.cost_basis_usd);
                 const value = p.last_value_usd != null ? n(p.last_value_usd) : basis;
                 const ret = basis > 0 ? value / basis - 1 : 0;
                 // Same math the robot uses: sale value − cost + fees already booked (account rent comes back) − sell fee.
-                const net = value - basis + n(p.realized_pnl_usd) + refundableRentUsd(p.fees_usd, p.rent_reclaimed_at) - PUMP_EXIT.sellFeeUsd;
+                const net = value - basis + n(p.realized_pnl_usd) + refundableRentUsd(p.fees_usd, p.rent_reclaimed_at) - (p.source === "pump" ? PUMP_EXIT.sellFeeUsd : 0);
                 const brl = (v: number) => (usdBrl ? `R$ ${(v * usdBrl).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : usd(v));
                 const age = Math.round((now - Date.parse(p.opened_at)) / 60_000);
                 return (
-                  <li key={p.id} className="py-3 flex items-start gap-3">
+                  <li key={`${p.source}:${p.id}`} className="py-3 flex items-start gap-3">
                     <div className="flex-1 min-w-0">
                       <p className="text-[14px] font-medium">
                         {p.symbol ?? p.mint.slice(0, 6)}
-                        <span className="text-muted font-normal text-[12px]"> · {p.name ?? ""} · {age} min · {p.graduated ? "pool" : "curva pump.fun"}</span>
+                        <span className="text-muted font-normal text-[12px]"> · {p.name ?? ""} · {age} min · {p.source === "trading" ? "Trading" : p.graduated ? "pool" : "curva pump.fun"}</span>
                         {p.status === "exit_stuck" && <span className="chip !h-5 !text-[10px] ml-2 text-[#ff8a95] border-[#ff8a95]/40">SAÍDA TRAVADA</span>}
                       </p>
                       <p className="text-[12px] text-muted mt-0.5 line-clamp-2">{p.entry_reason}</p>
@@ -104,7 +111,7 @@ export default async function PumpPage() {
                       <p className={tone(net)}>líquido {net >= 0 ? "+" : "−"}{brl(Math.abs(net))}</p>
                       <p className="text-[#CFFF6B]">saída pela meta global da carteira</p>
                       <div className="mt-1">
-                        <ClosePosition id={p.id} />
+                        {p.source === "pump" ? <ClosePosition id={p.id} /> : <Link href="/operacoes" className="btn-ghost !h-8 !px-3 text-[12px] inline-flex items-center !border-line">Ver operação</Link>}
                       </div>
                     </div>
                   </li>
