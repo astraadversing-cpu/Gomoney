@@ -1,1 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#16c65a"/><path d="M256 92c-90 0-164 73-164 164s74 164 164 164c49 0 91-21 121-56l-53-45c-17 20-40 32-68 32-52 0-94-42-94-95s42-95 94-95c32 0 59 15 76 39l57-40c-29-42-77-68-133-68zm-4 133v65h100c-8 31-37 54-72 54v70c80 0 145-65 145-145v-44H252z" fill="#fff"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#16c65a"/>
+  <circle cx="256" cy="256" r="151" fill="none" stroke="#fff" stroke-width="28"/>
+  <path d="M256 143v226M143 256h226" stroke="#fff" stroke-width="22" stroke-linecap="round" opacity=".92"/>
+  <circle cx="256" cy="143" r="29" fill="#16c65a" stroke="#fff" stroke-width="18"/>
+  <circle cx="143" cy="256" r="29" fill="#16c65a" stroke="#fff" stroke-width="18"/>
+  <circle cx="369" cy="256" r="29" fill="#16c65a" stroke="#fff" stroke-width="18"/>
+  <circle cx="256" cy="369" r="29" fill="#16c65a" stroke="#fff" stroke-width="18"/>
+  <circle cx="256" cy="256" r="43" fill="#fff"/>
+  <path d="M238 256h36M256 238v36" stroke="#16c65a" stroke-width="13" stroke-linecap="round"/>
+</svg>
