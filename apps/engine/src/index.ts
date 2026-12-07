@@ -71,7 +71,7 @@ const pumpWallet = wallet;
 // Both rooms use this analyst (one shared analysis): 60 calls/hour, verdicts cached 10 min per coin.
 const pumpAnalyst = new Analyst(process.env.OPENAI_API_KEY, 60);
 const pump = jupiter ? new PumpRoom(supabase, jupiter, pumpAnalyst, pumpWallet, new Executor(jupiter, pumpWallet), (level, msg, extra) => log(level, msg, extra)) : null;
-// Main room = same analysis and exits as the Sala Pump, with its own wallet (owner rule, dez/2026).
+// Main room and Sala Pump share the same deposited wallet and analysis (owner rule, dez/2026).
 if (pump && titan) pump.mainRoom = titan.pumpStyleRoom();
 const fxSource = new Source("fx", 2_000, 8_000);
 const fx: NonNullable<WorkerInfo["fx"]> = { usd_brl: null, sol_usd: null, at: null, source: "AwesomeAPI (USD-BRL) · Jupiter (SOL)" };
