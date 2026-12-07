@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Bot, BrainCircuit, FlaskConical, History, Rocket, ShieldAlert, Wallet } from "lucide-react";
+import { Bot, BrainCircuit, FlaskConical, History, Rocket, ShieldAlert } from "lucide-react";
 import { PUMP_EXIT, PUMP_RULES, refundableRentUsd, type PumpStudy, type WorkerInfo } from "@gostock/core";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { Empty, PageHeader, Panel, fmtDateTime } from "@/components/ui";
@@ -24,9 +24,8 @@ const DECISION: Record<string, { label: string; cls: string }> = {
 export default async function PumpPage() {
   const supabase = await createSupabaseServer();
   const now = Date.now();
-  const [{ data: ps }, { data: pumpBalances }, { data: open }, { data: closed }, { data: cands }, { data: settings }, { data: studyRow }, { data: hb }] = await Promise.all([
+  const [{ data: ps }, { data: open }, { data: closed }, { data: cands }, { data: settings }, { data: studyRow }, { data: hb }] = await Promise.all([
     supabase.from("pump_settings").select("enabled").maybeSingle(),
-    supabase.from("balances").select("account,asset,amount"),
     supabase.from("pump_positions").select("id,mint,symbol,name,status,cost_usd,cost_basis_usd,last_value_usd,peak_value_usd,score,entry_reason,opened_at,graduated,target_usd,realized_pnl_usd,fees_usd,rent_reclaimed_at,partials").in("status", ["open", "closing", "exit_stuck"]).order("opened_at", { ascending: false }),
     supabase.from("pump_positions").select("id,mint,symbol,cost_usd,realized_pnl_usd,exit_reason,opened_at,closed_at").eq("status", "closed").order("closed_at", { ascending: false }).limit(15),
     supabase.from("pump_candidates").select("id,mint,symbol,name,score,decision,reasons,ai,size_usd,created_at").order("created_at", { ascending: false }).limit(15),
@@ -45,7 +44,6 @@ export default async function PumpPage() {
     ["Z", "Resto do mercado (comparação)"],
   ];
 
-  const pumpAvailable = (asset: string) => n(pumpBalances?.find((r) => r.account === "available" && r.asset === asset)?.amount);
 
   const closedRows = closed ?? [];
   const wins = closedRows.filter((r) => n(r.realized_pnl_usd) > 0).length;
