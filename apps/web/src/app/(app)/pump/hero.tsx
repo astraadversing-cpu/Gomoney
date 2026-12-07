@@ -10,7 +10,7 @@ import { timeAgo } from "@/components/ui";
 const usd = (v: number) => `US$ ${v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const tone = (v: number) => (v > 0 ? "text-[#1fd17a]" : v < 0 ? "text-[#ff6b7a]" : "text-muted");
 
-/** Live balance of the Sala Pump wallet (its own books) + the room's AI core, like the home screen. */
+/** Live balance of the single Trading wallet shared by the rooms + Pump AI core. */
 export function PumpHero() {
   const { data, now, online, prefs, cue } = useStatus();
   const p = data?.pump;
@@ -74,11 +74,10 @@ export function PumpHero() {
     <div className="flex flex-col sm:flex-row sm:items-center gap-6">
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 flex-wrap">
-          <p className="panel-title">Saldo da Sala Pump</p>
+          <p className="panel-title">Minha carteira · Trading</p>
           <span className={`chip !h-5 !text-[10px] ${info?.wallet.reconciled ? "text-[#1fd17a] border-[#1fd17a]/40" : info?.wallet.reconciled === false ? "text-[#ff8a95] border-[#ff8a95]/40" : "text-muted border-line"}`}>
             {info?.wallet.reconciled ? "CONFERIDO ON-CHAIN" : info?.wallet.reconciled === false ? "DIVERGENTE" : "CONFERINDO"}
           </span>
-          <span className="chip !h-5 !text-[10px] text-[#CFFF6B] border-[#A8F02E]/40">CARTEIRA SEPARADA</span>
         </div>
         <p className="mt-2 text-[34px] font-semibold tracking-tight font-mono">{p ? <AnimatedNumber value={total} format={(v) => usd(v)} /> : "—"}</p>
         <p className="text-[13px] text-muted mt-0.5 font-mono">
