@@ -5,10 +5,10 @@ import "./globals.css";
 import { SplashScreen } from "@/components/splash-screen";
 
 export const metadata: Metadata = {
-  title: "GoStock.IA",
-  description: "Autonomous AI Trading Platform",
+  title: "GoMoney",
+  description: "GoMoney · plataforma privada",
   robots: { index: false, follow: false },
-  appleWebApp: { capable: true, title: "GoStock.IA", statusBarStyle: "black-translucent" },
+  appleWebApp: { capable: true, title: "GoMoney", statusBarStyle: "black-translucent" },
   icons: { icon: [{ url: "/favicon-48.png?v=crypto", sizes: "48x48", type: "image/png" }, { url: "/icon-192.png?v=crypto", sizes: "192x192", type: "image/png" }], apple: "/apple-touch-icon.png?v=crypto" },
   manifest: "/manifest.webmanifest",
 };
