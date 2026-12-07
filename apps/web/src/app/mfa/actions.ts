@@ -16,8 +16,8 @@ export async function startEnrollment(): Promise<EnrollState> {
   }
   const { data, error } = await supabase.auth.mfa.enroll({
     factorType: "totp",
-    issuer: "GoStock.IA",
-    friendlyName: `GoStock.IA ${new Date().toISOString().slice(0, 16)}`,
+    issuer: "GoMoney",
+    friendlyName: `GoMoney ${new Date().toISOString().slice(0, 16)}`,
   });
   if (error || !data) return { error: error?.message ?? "Não foi possível iniciar o 2FA." };
   return { factorId: data.id, qr: data.totp.qr_code, secret: data.totp.secret };
