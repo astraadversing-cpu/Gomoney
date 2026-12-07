@@ -10,7 +10,7 @@ import { Analyst } from "./ai.ts";
 import { Jupiter } from "./jupiter.ts";
 import { Titan } from "./titan.ts";
 import { SolanaRpc } from "./solana.ts";
-import { PUMP_BOOK, WalletService } from "./wallet.ts";
+import { WalletService } from "./wallet.ts";
 import { Executor } from "./executor.ts";
 import { Source } from "./http.ts";
 import { Pusher } from "./push.ts";
@@ -66,8 +66,8 @@ if (earn) {
   wallet.ensureLiquid = (usd, why) => earn.ensureLiquid(usd, why);
   if (titan) titan.ensureLiquid = (usd, why) => earn.ensureLiquid(usd, why);
 }
-// Sala Pump: memecoins with a strongly growing pool, entered by probability; OWN wallet, ledger and AI budget; starts OFF.
-const pumpWallet = new WalletService(supabase, rpc, (level, msg, extra) => log(level, msg, extra), undefined, PUMP_BOOK);
+// Sala Pump shares the single Trading wallet and ledger; no second deposit address or parallel balance book.
+const pumpWallet = wallet;
 // Both rooms use this analyst (one shared analysis): 60 calls/hour, verdicts cached 10 min per coin.
 const pumpAnalyst = new Analyst(process.env.OPENAI_API_KEY, 60);
 const pump = jupiter ? new PumpRoom(supabase, jupiter, pumpAnalyst, pumpWallet, new Executor(jupiter, pumpWallet), (level, msg, extra) => log(level, msg, extra)) : null;
@@ -394,22 +394,7 @@ if (wallet.address) {
   }, 30_000, "wallet.sync");
 }
 if (wallet.ready) loop(() => wallet.processWithdrawals(), 20_000, "wallet.withdrawals");
-// Sala Pump custody: its own wallet (created on first start), deposits, reconciliation and withdrawals.
-try {
-  await pumpWallet.init();
-} catch (e) {
-  pumpWallet.status = "error";
-  lastError = `pump.wallet: ${(e as Error).message}`;
-  noteFailure("pump.wallet");
-  log("error", "falha ao iniciar a carteira da Sala Pump", { error: (e as Error).message });
-}
-if (pumpWallet.address) {
-  loop(async () => {
-    await pumpWallet.syncDeposits();
-    await pumpWallet.refresh();
-  }, 30_000, "pump.wallet.sync");
-}
-if (pumpWallet.ready) loop(() => pumpWallet.processWithdrawals(), 20_000, "pump.wallet.withdrawals");
+// Sala Pump uses the already initialized Trading wallet. Sync/reconciliation/withdrawals run once above.
 // Stage 4: Hunter + paper trading (only when the owner turns the bot on, mode paper)
 await analyst.init();
 modules.ai = analyst.enabled;
