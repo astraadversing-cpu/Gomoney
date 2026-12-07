@@ -63,6 +63,8 @@ export default async function PumpPage() {
   const mainAvailable = (asset: string) => n(mainBalances?.find((r) => r.account === "available" && r.asset === asset)?.amount);
   const mainUsdc = mainAvailable("USDC");
   const mainSol = mainAvailable("SOL");
+  const mainTotalUsd = mainUsdc + mainSol * (info.fx?.sol_usd ?? 0);
+  const mainTotalBrl = info.fx?.usd_brl != null ? mainTotalUsd * info.fx.usd_brl : null;
   const qr = pumpWallet ? await QRCode.toString(pumpWallet.address, { type: "svg", margin: 1, width: 168, color: { dark: "#e8eefb", light: "#00000000" } }) : null;
 
   const closedRows = closed ?? [];
@@ -79,19 +81,15 @@ export default async function PumpPage() {
           <PumpHero />
         </section>
 
-        <Panel title="Carteira principal · saldo separado" icon={Wallet}>
-          <p className="text-[12px] text-muted mb-3">Este saldo pertence à carteira da tela inicial/Trading. Ele não é misturado com a carteira independente da Sala Pump.</p>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="rounded-xl border border-line p-3">
-              <p className="text-[11px] text-muted">USDC disponível</p>
-              <p className="font-mono text-[17px]">{mainUsdc.toFixed(2)}</p>
-            </div>
-            <div className="rounded-xl border border-line p-3">
-              <p className="text-[11px] text-muted">SOL disponível</p>
-              <p className="font-mono text-[17px]">{mainSol.toFixed(4)}</p>
-            </div>
-          </div>
-          <Link href="/carteira" className="text-[12px] underline mt-3 inline-block">Abrir carteira principal e conferir depósito</Link>
+        <Panel title="Minha carteira · Trading" icon={Wallet}>
+          <p className="text-[26px] font-semibold font-mono">{usd(mainTotalUsd)}</p>
+          <p className="text-[13px] text-muted font-mono">{mainTotalBrl == null ? "Cotação BRL indisponível" : `R$ ${mainTotalBrl.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}</p>
+          <dl className="space-y-3 text-[13px] mt-4">
+            <div className="flex justify-between gap-3"><dt className="text-muted">Disponível para operar</dt><dd className="font-mono">{mainUsdc.toFixed(2)} USDC</dd></div>
+            <div className="flex justify-between gap-3"><dt className="text-muted">SOL para taxas</dt><dd className="font-mono">{mainSol.toFixed(4)} SOL</dd></div>
+          </dl>
+          <p className="text-[11px] text-muted mt-3">Carteira principal da tela inicial. O saldo da Sala Pump permanece separado.</p>
+          <Link href="/carteira" className="text-[12px] underline mt-3 inline-block">Abrir carteira completa · depósitos e conferência on-chain</Link>
         </Panel>
 
         <Panel title="Robô Pump" icon={Bot}>
