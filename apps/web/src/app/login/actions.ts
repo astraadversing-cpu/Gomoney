@@ -2,8 +2,8 @@
 
 import { createHash, timingSafeEqual } from "node:crypto";
 import { redirect } from "next/navigation";
-import { headers } from "next/headers";
 import { createSupabaseServer } from "@/lib/supabase/server";
+import { createSupabaseAdmin } from "@/lib/supabase/admin";
 import { OWNER_EMAIL } from "@/lib/env";
 import { requestMeta } from "@/lib/session";
 
@@ -25,7 +25,8 @@ export async function login(_prev: LoginState, form: FormData): Promise<LoginSta
   const supabase = await createSupabaseServer();
   const { ip, ua } = await requestMeta();
 
-  const { data: allowed } = await supabase.rpc("login_guard", { p_ip: ip });
+  const { data: allowed, error: guardError } = await supabase.rpc("login_guard", { p_ip: ip });
+  if (guardError) return { error: "Não foi possível validar o acesso. Tente novamente." };
   if (allowed === false) {
     return { error: "Muitas tentativas. Aguarde 15 minutos." };
   }
@@ -37,33 +38,48 @@ export async function login(_prev: LoginState, form: FormData): Promise<LoginSta
 
   if (email !== OWNER_EMAIL) return fail("email_not_owner");
 
-  // First access: the owner account does not exist yet.
-  const { data: exists } = await supabase.rpc("owner_exists");
+  // First access: create the single owner account using the server-only Auth Admin API.
+  const { data: exists, error: ownerCheckError } = await supabase.rpc("owner_exists");
+  if (ownerCheckError) return { error: "Não foi possível verificar o primeiro acesso. Tente novamente." };
+
   if (exists === false) {
     const initial = process.env.OWNER_INITIAL_PASSWORD;
-    if (!initial) return { error: "Acesso inicial não configurado: defina OWNER_INITIAL_PASSWORD na Vercel." };
+    if (!initial) return { error: "Acesso inicial não configurado: defina OWNER_INITIAL_PASSWORD na Railway." };
     if (!sameSecret(password, initial)) return fail("bad_initial_password");
 
-    const h = await headers();
-    const origin = `${h.get("x-forwarded-proto") ?? "https"}://${h.get("host")}`;
-    const { data, error } = await supabase.auth.signUp({
+    let admin: ReturnType<typeof createSupabaseAdmin>;
+    try {
+      admin = createSupabaseAdmin();
+    } catch {
+      return { error: "Acesso inicial não configurado: confira SUPABASE_SERVICE_ROLE_KEY na Railway." };
+    }
+
+    const { error: createError } = await admin.auth.admin.createUser({
       email,
       password,
-      options: { emailRedirectTo: `${origin}/auth/confirm` },
+      email_confirm: true,
     });
-    if (error) return { error: `Não foi possível criar o acesso: ${error.message}` };
-    await supabase.rpc("record_auth_event", { p_action: "auth.signup_requested", p_ip: ip, p_ua: ua, p_details: {} });
-    if (!data.session) {
-      return { info: "Conta criada. Confirme pelo link enviado para o seu e-mail e depois entre com a mesma senha." };
+
+    // If another request created the owner at the same time, continue to password sign-in.
+    // Never reset or overwrite an existing account's password here.
+    if (createError && !/already registered|already exists/i.test(createError.message)) {
+      return { error: "Não foi possível criar o acesso inicial. Confira a configuração privada do Supabase na Railway." };
     }
-    redirect("/mfa");
+
+    if (!createError) {
+      await supabase.rpc("record_auth_event", {
+        p_action: "auth.signup_requested",
+        p_ip: ip,
+        p_ua: ua,
+        p_details: { method: "admin_create_user_email_confirmed" },
+      });
+    }
   }
 
+  // Use the regular cookie-backed client for the actual owner session.
   const { error } = await supabase.auth.signInWithPassword({ email, password });
-  if (error) {
-    if (/confirm/i.test(error.message)) return { error: "E-mail ainda não confirmado. Abra o link enviado para sua caixa de entrada." };
-    return fail("bad_credentials");
-  }
+  if (error) return fail("bad_credentials");
+
   await supabase.rpc("record_auth_event", { p_action: "auth.login", p_ip: ip, p_ua: ua, p_details: {} });
   redirect("/mfa");
 }
