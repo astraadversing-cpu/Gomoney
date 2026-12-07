@@ -27,10 +27,11 @@ const WD_STATUS: Record<string, string> = { reserved: "reservado", submitted: "e
 export default async function PumpPage() {
   const supabase = await createSupabaseServer();
   const now = Date.now();
-  const [{ data: ps }, { data: wallets }, { data: pumpBalances }, { data: open }, { data: closed }, { data: cands }, { data: withdrawals }, { data: deposits }, { data: settings }, { data: studyRow }, { data: hb }] = await Promise.all([
+  const [{ data: ps }, { data: wallets }, { data: pumpBalances }, { data: mainBalances }, { data: open }, { data: closed }, { data: cands }, { data: withdrawals }, { data: deposits }, { data: settings }, { data: studyRow }, { data: hb }] = await Promise.all([
     supabase.from("pump_settings").select("enabled").maybeSingle(),
     supabase.from("wallets").select("kind,address,active_from,revoked_at,created_at").in("kind", ["pump", "withdrawal"]).is("revoked_at", null),
     supabase.from("pump_balances").select("account,asset,amount"),
+    supabase.from("balances").select("account,asset,amount"),
     supabase.from("pump_positions").select("id,mint,symbol,name,status,cost_usd,cost_basis_usd,last_value_usd,peak_value_usd,score,entry_reason,opened_at,graduated,target_usd,realized_pnl_usd,fees_usd,rent_reclaimed_at,partials").in("status", ["open", "closing", "exit_stuck"]).order("opened_at", { ascending: false }),
     supabase.from("pump_positions").select("id,mint,symbol,cost_usd,realized_pnl_usd,exit_reason,opened_at,closed_at").eq("status", "closed").order("closed_at", { ascending: false }).limit(15),
     supabase.from("pump_candidates").select("id,mint,symbol,name,score,decision,reasons,ai,size_usd,created_at").order("created_at", { ascending: false }).limit(15),
@@ -59,6 +60,9 @@ export default async function PumpPage() {
   const pumpAvailable = (asset: string) => n(pumpBalances?.find((r) => r.account === "available" && r.asset === asset)?.amount);
   const pumpUsdc = pumpAvailable("USDC");
   const pumpSol = pumpAvailable("SOL");
+  const mainAvailable = (asset: string) => n(mainBalances?.find((r) => r.account === "available" && r.asset === asset)?.amount);
+  const mainUsdc = mainAvailable("USDC");
+  const mainSol = mainAvailable("SOL");
   const qr = pumpWallet ? await QRCode.toString(pumpWallet.address, { type: "svg", margin: 1, width: 168, color: { dark: "#e8eefb", light: "#00000000" } }) : null;
 
   const closedRows = closed ?? [];
@@ -74,6 +78,21 @@ export default async function PumpPage() {
         <section className="panel p-5 lg:col-span-2 relative overflow-hidden">
           <PumpHero />
         </section>
+
+        <Panel title="Carteira principal · saldo separado" icon={Wallet}>
+          <p className="text-[12px] text-muted mb-3">Este saldo pertence à carteira da tela inicial/Trading. Ele não é misturado com a carteira independente da Sala Pump.</p>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="rounded-xl border border-line p-3">
+              <p className="text-[11px] text-muted">USDC disponível</p>
+              <p className="font-mono text-[17px]">{mainUsdc.toFixed(2)}</p>
+            </div>
+            <div className="rounded-xl border border-line p-3">
+              <p className="text-[11px] text-muted">SOL disponível</p>
+              <p className="font-mono text-[17px]">{mainSol.toFixed(4)}</p>
+            </div>
+          </div>
+          <Link href="/carteira" className="text-[12px] underline mt-3 inline-block">Abrir carteira principal e conferir depósito</Link>
+        </Panel>
 
         <Panel title="Robô Pump" icon={Bot}>
           <PumpEngineStats />
