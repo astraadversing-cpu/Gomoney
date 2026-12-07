@@ -1,8 +1,8 @@
-# GoStock.IA
+# GoMoney.IA
 
 Terminal privado de trading autônomo de memecoins na Solana. Uso exclusivo do proprietário.
 
-Arquitetura e plano completo: documento "GoStock.IA — Arquitetura Técnica e Plano de Implementação".
+Arquitetura e plano completo: documento "GoMoney.IA — Arquitetura Técnica e Plano de Implementação".
 
 ## Estrutura
 
