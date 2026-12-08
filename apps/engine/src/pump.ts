@@ -35,7 +35,6 @@ const RUG = "https://api.rugcheck.xyz";
 /** Setups looked at per cycle, best pool growth first (coins already vetoed are skipped quickly, so they no longer hide the others). */
 const MAX_FINALISTS = 6;
 /** Exact LAURA (Laura Sats) mint verified on Pump.fun. The Pump room must ignore every other mint. */
-const TARGET_PUMP_MINT = "CEiGQGYpAtgP6X6RSusNg17UBEAYgWBnzsNegLyTETCH";
 const EMERGENCY_QUOTE_MISSES = 3;
 const MAX_EXIT_FAILURES = 5;
 const DUST_USD = 0.05;
@@ -232,10 +231,11 @@ export class PumpRoom {
 
     const { data, error } = await this.db.rpc("pump_live_setups");
     if (error) throw new Error(`pump_live_setups: ${error.message}`);
-    // pump_live_setups is the Pump market feed; pin it to the exact LAURA mint only.
-    // If that token is absent from the Pump feed, the bot waits and never substitutes a same-ticker coin.
+    // Analyze every fresh, tracked Pump.fun/PumpSwap coin from the live market feed.
+    // classifyPumpSetup enforces the 15-minute minimum age plus liquidity, momentum,
+    // buy/sell and anti-parabolic checks before a coin can become an entry setup.
     const rows = ((Array.isArray(data) ? data : []) as LiveSetup[]).filter((row) =>
-      row.mint === TARGET_PUMP_MINT && ["pumpfun", "pumpswap"].includes((row.dex_id ?? "").toLowerCase())
+      ["pumpfun", "pumpswap"].includes((row.dex_id ?? "").toLowerCase())
     );
     this.watching = rows.length;
     this.lastCycleAt = new Date().toISOString();
