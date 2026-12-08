@@ -84,7 +84,7 @@ export interface LiveSetup {
   hi30: number | null;
 }
 
-export type PumpGroup = "A" | "B";
+export type PumpGroup = "A" | "B" | "C";
 
 export interface SetupView {
   group: PumpGroup | null;
@@ -101,6 +101,7 @@ export function classifyPumpSetup(x: LiveSetup, now: number, r = PUMP_RULES): Se
   const n = (v: unknown) => (v == null || !Number.isFinite(Number(v)) ? null : Number(v));
   const p = n(x.p), l = n(x.l), p30 = n(x.p30), l30 = n(x.l30), hi = n(x.hi30);
   const bu = n(x.bu) ?? 0, se = n(x.se) ?? 0;
+  const changeM5 = n(x.change_m5), volumeM5 = n(x.vol_m5) ?? 0;
   const created = x.pair_created_at ? Date.parse(x.pair_created_at) : NaN;
   const v: SetupView = {
     group: null,
@@ -111,7 +112,6 @@ export function classifyPumpSetup(x: LiveSetup, now: number, r = PUMP_RULES): Se
     ageMin: Number.isFinite(created) ? (now - created) / 60_000 : null,
     reasons: [],
   };
-  if (v.poolGrowth == null || v.priceGrowth == null) v.reasons.push("sem 30 min de histórico");
   if ((l ?? 0) < r.minPoolUsd) v.reasons.push(`pool abaixo de US$ ${r.minPoolUsd / 1000} mil`);
   if (v.ageMin == null) v.reasons.push("idade do par indisponível");
   else if (v.ageMin < r.minPairAgeMin) v.reasons.push("moeda nova demais");
@@ -119,9 +119,12 @@ export function classifyPumpSetup(x: LiveSetup, now: number, r = PUMP_RULES): Se
   if (bu < se) v.reasons.push("vendedores dominando");
   if (v.priceGrowth != null && v.priceGrowth > r.maxPriceRun30) v.reasons.push("alta vertical demais");
   if (v.reasons.length) return v;
-  if (v.poolGrowth! >= r.groupA.pool && v.priceGrowth! >= r.groupA.price) v.group = "A";
-  else if (v.poolGrowth! >= r.groupB.pool && v.priceGrowth! >= r.groupB.price) v.group = "B";
-  else v.reasons.push("pool e preço sem crescimento forte em 30 min");
+  if (v.poolGrowth != null && v.priceGrowth != null && v.poolGrowth >= r.groupA.pool && v.priceGrowth >= r.groupA.price) v.group = "A";
+  else if (v.poolGrowth != null && v.priceGrowth != null && v.poolGrowth >= r.groupB.pool && v.priceGrowth >= r.groupB.price) v.group = "B";
+  else if (changeM5 != null && changeM5 >= r.groupC.minChangeM5 && changeM5 <= r.groupC.maxChangeM5 &&
+    (bu + se) > 0 && bu / (bu + se) >= r.groupC.minBuyShare && volumeM5 >= r.groupC.minVolumeM5Usd) v.group = "C";
+  else if (v.poolGrowth == null || v.priceGrowth == null) v.reasons.push("sem histórico suficiente: grupo C exige alta de 5 min, compras e volume confirmados");
+  else v.reasons.push("sem crescimento suficiente em 30 min ou confirmação do grupo C em 5 min");
   return v;
 }
 
