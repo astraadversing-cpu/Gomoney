@@ -4,7 +4,7 @@ export function Logo({ size = "md" }: { size?: "md" | "lg" }) {
   return (
     <div className="flex items-center gap-2.5 select-none">
       <img
-        src="/gomoney-icon-180.png?v=4"
+        src="/gomoney-icon-180.png?v=5"
         width={mark}
         height={mark}
         alt="GoMoney"
