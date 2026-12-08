@@ -237,8 +237,9 @@ export class Titan {
         return { free: Math.max(0, p.availableUsd), equity: p.equityUsd, openMints: p.openMints };
       },
       recentlyTraded: async (mint, since) => {
-        const { count } = await this.db.from("positions").select("id", { count: "exact", head: true }).neq("mode", "paper").eq("mint", mint).gte("opened_at", since);
-        return (count ?? 0) > 0;
+        const { data } = await this.db.from("positions").select("cost_usd,realized_pnl_usd,closed_at").neq("mode", "paper").eq("mint", mint).eq("status", "closed").gte("closed_at", since);
+        const now = Date.now();
+        return (data ?? []).some((r) => r.closed_at && inCooldown(r.closed_at as string, Number(r.realized_pnl_usd ?? 0), Number(r.cost_usd ?? 0), now));
       },
       record: async (c) => {
         this.stats.analyzed++;
@@ -888,12 +889,12 @@ export class Titan {
 
   /** Tokens closed recently (same paper/real side) that may not be bought again yet. */
   private async cooldownMints(paper: boolean): Promise<Set<string>> {
-    const since = new Date(Date.now() - Math.max(EXIT_COOLDOWN.afterLossH, EXIT_COOLDOWN.afterProfitH) * 3_600_000).toISOString();
-    let q = this.db.from("positions").select("mint,realized_pnl_usd,closed_at").eq("status", "closed").gte("closed_at", since);
+    const since = new Date(Date.now() - Math.max(EXIT_COOLDOWN.afterSevereLossH, EXIT_COOLDOWN.afterProfitH) * 3_600_000).toISOString();
+    let q = this.db.from("positions").select("mint,realized_pnl_usd,cost_usd,closed_at").eq("status", "closed").gte("closed_at", since);
     q = paper ? q.eq("mode", "paper") : q.neq("mode", "paper");
     const { data } = await q;
     const now = Date.now();
-    return new Set((data ?? []).filter((r) => r.closed_at && inCooldown(r.closed_at as string, Number(r.realized_pnl_usd ?? 0), now)).map((r) => r.mint as string));
+    return new Set((data ?? []).filter((r) => r.closed_at && inCooldown(r.closed_at as string, Number(r.realized_pnl_usd ?? 0), Number(r.cost_usd ?? 0), now)).map((r) => r.mint as string));
   }
 
   private async expireApprovals() {

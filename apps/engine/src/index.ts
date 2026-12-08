@@ -23,7 +23,11 @@ const VERSION = "1.0.1";
 if (!process.env.JUPITER_API_KEY && process.env.CHAVE_API_JUPITER) process.env.JUPITER_API_KEY = process.env.CHAVE_API_JUPITER;
 if (!process.env.OPENAI_API_KEY && process.env.CHAVE_API_OPENAI) process.env.OPENAI_API_KEY = process.env.CHAVE_API_OPENAI;
 const WORKER_ID = process.env.WORKER_ID ?? "engine-1";
-const COMMAND_POLL_MS = 2_000;
+const COMMAND_POLL_MS = 10_000;
+// Emergency load-shedding: pause discovery/analytics, never custody or position exits.
+const PAUSE_MARKET_RESEARCH = process.env.PAUSE_MARKET_RESEARCH !== "false";
+// Load shedding: slow non-critical database polling while preserving position exits and payouts.
+const SAFE_HEARTBEAT_INTERVAL_MS = Math.max(HEARTBEAT_INTERVAL_MS, 60_000);
 
 function requireEnv(name: string): string {
   const v = process.env[name];
@@ -66,7 +70,7 @@ if (earn) {
   wallet.ensureLiquid = (usd, why) => earn.ensureLiquid(usd, why);
   if (titan) titan.ensureLiquid = (usd, why) => earn.ensureLiquid(usd, why);
 }
-// Sala Pump shares the single Trading wallet and ledger; no second deposit address or parallel balance book.
+// Sala Pump shares the single GoMoney Trading wallet and ledger; operational rules match GoStock.
 const pumpWallet = wallet;
 // Both rooms use this analyst (one shared analysis): 60 calls/hour, verdicts cached 10 min per coin.
 const pumpAnalyst = new Analyst(process.env.OPENAI_API_KEY, 60);
@@ -311,20 +315,24 @@ process.on("unhandledRejection", (e) => {
   log("error", "promise rejeitada sem tratamento", { error: String(e) });
 });
 
-log("info", "GoStock.IA engine iniciando", { version: VERSION });
+log("info", "GoMoney engine iniciando", { version: VERSION });
 await beat("starting");
-loop(() => beat("running"), HEARTBEAT_INTERVAL_MS, "heartbeat");
+loop(() => beat("running"), SAFE_HEARTBEAT_INTERVAL_MS, "heartbeat");
 loop(processCommands, COMMAND_POLL_MS, "commands");
 // Stage 3: market data (public sources only, no trading)
-loop(() => market.discover(), 60_000, "market.discover");
-setTimeout(() => loop(() => market.snapshot(), 60_000, "market.snapshot"), 15_000);
-setTimeout(() => loop(() => market.checkRisk(), 20_000, "market.risk"), 30_000);
-loop(() => market.flushSourceStats([analyst.source, rpc.source, fxSource, ...market.copySources, ...(pump ? pump.sourceList : []), ...(smart.trackerSource ? [smart.trackerSource] : []), ...(jupiter ? [jupiter.source] : [])]), 30_000, "market.sources");
+if (!PAUSE_MARKET_RESEARCH) {
+  loop(() => market.discover(), 180_000, "market.discover");
+  setTimeout(() => loop(() => market.snapshot(), 120_000, "market.snapshot"), 15_000);
+  setTimeout(() => loop(() => market.checkRisk(), 120_000, "market.risk"), 30_000);
+  loop(() => market.flushSourceStats([analyst.source, rpc.source, fxSource, ...market.copySources, ...(pump ? pump.sourceList : []), ...(smart.trackerSource ? [smart.trackerSource] : []), ...(jupiter ? [jupiter.source] : [])]), 120_000, "market.sources");
+} else {
+  log("warn", "pesquisa de mercado pausada temporariamente para recuperar o banco; custódia e saídas permanecem ativas");
+}
 // Lock-screen notifications (Web Push) for every new alert
 const pusher = new Pusher(supabase, (level, msg, extra) => log(level, msg, extra));
 try {
   await pusher.init();
-  loop(() => pusher.flush(), 3_000, "push");
+  loop(() => pusher.flush(), 15_000, "push");
 } catch (e) {
   log("error", "notificações push indisponíveis", { error: (e as Error).message });
 }
@@ -374,7 +382,7 @@ async function statusNote() {
 }
 
 // FX + SOL price (also proves the Jupiter key every 5 min)
-loop(refreshFx, 300_000, "fx");
+loop(refreshFx, 600_000, "fx");
 // Stage 5: custody — wallet, deposits, reconciliation, withdrawals
 try {
   await wallet.init();
@@ -391,7 +399,7 @@ if (wallet.address) {
   loop(async () => {
     await wallet.syncDeposits();
     await wallet.refresh();
-  }, 30_000, "wallet.sync");
+  }, 60_000, "wallet.sync");
 }
 if (wallet.ready) loop(() => wallet.processWithdrawals(), 20_000, "wallet.withdrawals");
 // Sala Pump uses the already initialized Trading wallet. Sync/reconciliation/withdrawals run once above.
@@ -404,22 +412,24 @@ if (titan && jupiter) {
   // Entries come from the Sala Pump analysis (pump.hunt feeds both rooms); the old score Hunter is off.
   // Exits every 5 s, like the Sala Pump: a fixed R$ target on a fast coin is easy to miss between checks.
   loop(() => titan.manage(), 5_000, "titan.manage");
-  setTimeout(() => loop(() => titan.updateOutcomes(), 60_000, "titan.lab"), 20_000);
+  setTimeout(() => loop(() => titan.updateOutcomes(), 300_000, "titan.lab"), 20_000);
   setTimeout(() => loop(() => titan.sweepRent(), 600_000, "titan.rent"), 90_000);
-  loop(() => titan.dailySummary(), 120_000, "titan.daily");
+  loop(() => titan.dailySummary(), 600_000, "titan.daily");
 } else {
   log("warn", "JUPITER_API_KEY ausente: Hunter, paper e execução desligados");
 }
-setTimeout(() => loop(() => market.prune(), 3_600_000, "market.prune"), 120_000);
+if (!PAUSE_MARKET_RESEARCH) setTimeout(() => loop(() => market.prune(), 3_600_000, "market.prune"), 120_000);
 // Smart Money agent (needs the dedicated RPC): discovery, profiling, real-time watch.
-if (smart.stats.enabled) {
+if (smart.stats.enabled && !PAUSE_MARKET_RESEARCH) {
   setTimeout(() => loop(() => smart.refreshWatchList(), 600_000, "smart.watch"), 30_000);
   // Top traders to copy: checked hourly, refreshed from the leaderboard about once a day.
   setTimeout(() => loop(() => smart.importLeaders(), 3_600_000, "smart.leaders"), 15_000);
   setTimeout(() => loop(() => smart.discover(), 1_800_000, "smart.discover"), 180_000);
   setTimeout(() => loop(() => smart.profile(), 1_200_000, "smart.profile"), 420_000);
+} else if (smart.stats.enabled) {
+  log("warn", "pesquisa Smart Money pausada temporariamente para aliviar o banco");
 } else {
-  log("warn", "Smart Money desligado: precisa de SOLANA_RPC_URL dedicada");
+  log("warn", "Smart Money desligado por configuração ou sem SOLANA_RPC_URL dedicada");
 }
 // Rendimento: first run 90 s after start (wallet reconciled), then every minute.
 if (earn && wallet.ready) setTimeout(() => loop(() => earn.tick(), 60_000, "earn"), 90_000);
@@ -428,12 +438,16 @@ if (pump) {
   await pumpAnalyst.init();
   await pump.recoverInterrupted().catch((e) => log("error", "sala pump: falha na recuperação de ordens", { error: (e as Error).message }));
   // Study first (72 h replay), then the hunt every 30 s on the monitored universe.
-  setTimeout(() => void pump.refreshStudy(true).catch((e) => log("warn", "sala pump: estudo inicial falhou", { error: (e as Error).message })), 40_000);
-  setTimeout(() => loop(() => pump.hunt(), 30_000, "pump.hunt"), 60_000);
+  if (!PAUSE_MARKET_RESEARCH) {
+    setTimeout(() => void pump.refreshStudy(true).catch((e) => log("warn", "sala pump: estudo inicial falhou", { error: (e as Error).message })), 40_000);
+    setTimeout(() => loop(() => pump.hunt(), 30_000, "pump.hunt"), 60_000);
+  } else {
+    log("warn", "novas entradas da Sala Pump e estudo histórico pausados; gerenciamento de posições e saídas continua ativo");
+  }
   // Every 5 s: refresh Sala Pump equity, enforce global BRL milestones / 20% drawdown, and apply per-position stop/time exits.
   loop(() => pump.manage(), 5_000, "pump.manage");
   setTimeout(() => loop(() => pump.convertSol(), 60_000, "pump.convert"), 90_000);
-  setTimeout(() => loop(() => pump.pruneHistory(), 3_600_000, "pump.prune"), 300_000);
+  if (!PAUSE_MARKET_RESEARCH) setTimeout(() => loop(() => pump.pruneHistory(), 3_600_000, "pump.prune"), 300_000);
 }
 // First status note 2 min after start (agents warmed up), then every 10 min.
 setTimeout(() => loop(statusNote, 600_000, "status.note"), 120_000);

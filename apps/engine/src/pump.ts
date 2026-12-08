@@ -8,6 +8,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   PUMP_EXIT,
   PUMP_RULES,
+  EXIT_COOLDOWN,
+  inCooldown,
   classifyPumpSetup,
   effectiveRisk,
   unlockedLpAllowed,
@@ -33,8 +35,7 @@ type Log = (level: "info" | "warn" | "error", msg: string, extra?: Record<string
 
 const RUG = "https://api.rugcheck.xyz";
 /** Setups looked at per cycle, best pool growth first (coins already vetoed are skipped quickly, so they no longer hide the others). */
-const MAX_FINALISTS = 15;
-/** Exact LAURA (Laura Sats) mint verified on Pump.fun. The Pump room must ignore every other mint. */
+const MAX_FINALISTS = 6;
 const EMERGENCY_QUOTE_MISSES = 3;
 const MAX_EXIT_FAILURES = 5;
 const DUST_USD = 0.05;
@@ -44,6 +45,9 @@ const STUDY_EVERY_MS = 30 * 60_000;
 const ROUND_TRIP_GUESS = 0.03;
 /** An AI verdict on a coin is reused for 10 min. */
 const AI_CACHE_MS = 10 * 60_000;
+/** One-off exception requested for the currently held LAURA position. */
+const LAURA_SYMBOL = "LAURA";
+const LAURA_MIN_GROSS_EXIT_BRL = 100;
 
 
 /** Prioritize an established setup whose short-term price, volume and buyer flow are accelerating. */
@@ -185,18 +189,7 @@ export class PumpRoom {
   }
 
   private async alert(level: string, type: string, title: string, body: string, data: Record<string, unknown>) {
-    const userId = await this.owner();
-    const alertTitle = `PUMP · ${title}`;
-    // A persisted guard can be observed by more than one worker/restart. Deduplicate the same
-    // global-liquidation notice in the database so it does not spam the owner every 5 seconds.
-    if (type === "EQUITY_LIQUIDATION") {
-      const since = new Date(Date.now() - 30 * 60_000).toISOString();
-      const { data: recent } = await this.db.from("alerts").select("id")
-        .eq("user_id", userId).eq("type", type).eq("title", alertTitle)
-        .gte("created_at", since).limit(1).maybeSingle();
-      if (recent) return;
-    }
-    await this.db.from("alerts").insert({ user_id: userId, level, type, title: alertTitle, body, data: { ...data, room: "pump" } });
+    await this.db.from("alerts").insert({ user_id: await this.owner(), level, type, title: `PUMP · ${title}`, body, data: { ...data, room: "pump" } });
   }
 
   private think(text: string) {
@@ -218,7 +211,7 @@ export class PumpRoom {
     this.studyLoadedAt = Date.now();
     await this.db.from("pump_study").upsert({ id: 1, at: new Date().toISOString(), result: data });
     const g = (k: string) => this.study?.groups.find((x) => x.group === k);
-    this.log("info", "sala pump: estudo atualizado", { A: g("A")?.n ?? 0, B: g("B")?.n ?? 0, C: g("C")?.n ?? 0 });
+    this.log("info", "sala pump: estudo atualizado", { A: g("A")?.n ?? 0, B: g("B")?.n ?? 0 });
   }
 
   // ------------------------------------------------------------------ hunt
@@ -231,12 +224,7 @@ export class PumpRoom {
 
     const { data, error } = await this.db.rpc("pump_live_setups");
     if (error) throw new Error(`pump_live_setups: ${error.message}`);
-    // Analyze every fresh, tracked Pump.fun/PumpSwap coin from the live market feed.
-    // classifyPumpSetup enforces the 15-minute minimum age plus liquidity, momentum,
-    // buy/sell and anti-parabolic checks before a coin can become an entry setup.
-    const rows = ((Array.isArray(data) ? data : []) as LiveSetup[]).filter((row) =>
-      ["pumpfun", "pumpswap"].includes((row.dex_id ?? "").toLowerCase())
-    );
+    const rows = (Array.isArray(data) ? data : []) as LiveSetup[];
     this.watching = rows.length;
     this.lastCycleAt = new Date().toISOString();
     const views = rows.map((x) => ({ x, v: classifyPumpSetup(x, now) })).filter(({ x }) => !isNotMemecoin(x.mint, x.symbol, x.p, this.wallet.solUsd));
@@ -257,9 +245,9 @@ export class PumpRoom {
         room.note("Sem estudo do histórico, não entro em nada. Tentando de novo em instantes.");
         continue;
       }
-      // Allow up to the configured number of simultaneous positions across both rooms.
+      // Owner rule (dez/2026): ONE coin at a time across both rooms; the next buy only after the sale.
       const held = await this.heldAnywhere();
-      const block = held.size >= PUMP_RULES.maxOpen ? `já tem ${held.size} posições abertas (limite ${PUMP_RULES.maxOpen})` : await room.block();
+      const block = held.size > 0 ? `já tem ${held.size === 1 ? "uma moeda aberta" : `${held.size} moedas abertas`} (uma por vez: a próxima só depois da venda)` : await room.block();
       if (room.key === "pump") this.blocked = block;
       if (block) {
         room.note(`Entradas em espera: ${block}. ${setups.length} moeda(s) com pool crescendo forte agora.`);
@@ -293,8 +281,10 @@ export class PumpRoom {
       block: () => this.entryBlock(),
       portfolio: () => this.portfolio(),
       recentlyTraded: async (mint, since) => {
-        const { count } = await this.db.from("pump_positions").select("id", { count: "exact", head: true }).eq("mint", mint).gte("opened_at", since);
-        return (count ?? 0) > 0;
+        const { data } = await this.db.from("pump_positions").select("symbol,cost_usd,realized_pnl_usd,closed_at").eq("mint", mint).eq("status", "closed").gte("closed_at", since);
+        if ((data ?? []).some((r) => String(r.symbol ?? "").toUpperCase() === LAURA_SYMBOL)) return false;
+        const now = Date.now();
+        return (data ?? []).some((r) => r.closed_at && inCooldown(r.closed_at as string, Number(r.realized_pnl_usd ?? 0), Number(r.cost_usd ?? 0), now));
       },
       record: async (c) => {
         const { data } = await this.db
@@ -323,7 +313,7 @@ export class PumpRoom {
     return veto(a) || veto(b);
   }
 
-  /** Mints held right now in either room; shared cap is PUMP_RULES.maxOpen. */
+  /** Mints held right now in either room: one coin at a time across both (owner rule, dez/2026). */
   private async heldAnywhere(): Promise<Set<string>> {
     const [{ data: a }, { data: b }] = await Promise.all([
       this.db.from("pump_positions").select("mint").in("status", ["open", "closing", "exit_stuck"]),
@@ -396,9 +386,10 @@ export class PumpRoom {
 
     const p = await room.portfolio();
     if (p.openMints.has(x.mint)) return `${sym}: já estou nela.`;
-    if ((await this.heldAnywhere()).has(x.mint)) return `${sym}: a outra sala já está nela (limite global de posições atingido).`;
-    const since = new Date(Date.now() - PUMP_RULES.cooldownMin * 60_000).toISOString();
-    if (await room.recentlyTraded(x.mint, since)) reasons.push("já operada nas últimas 2 h (quarentena)");
+    if ((await this.heldAnywhere()).has(x.mint)) return `${sym}: a outra sala já está nela (uma moeda por vez).`;
+    const tradeSince = new Date(Date.now() - Math.max(EXIT_COOLDOWN.afterSevereLossH, EXIT_COOLDOWN.afterProfitH) * 3_600_000).toISOString();
+    if (await room.recentlyTraded(x.mint, tradeSince)) reasons.push("quarentena por resultado recente: perda alta (4 h) ou lucro (2 h)");
+    const aiSince = new Date(Date.now() - PUMP_RULES.cooldownMin * 60_000).toISOString();
 
     // 1) Study: the Sala Pump derives an objective from historical moves; the main room keeps its legacy target planner.
     let plan = reasons.length ? null : room.key === "pump"
@@ -429,7 +420,7 @@ export class PumpRoom {
       }
     }
     // A strong AI "contra" keeps the coin out of both rooms for the quarantine window (no retry until it says yes).
-    if (!reasons.length && (await this.aiVetoedRecently(x.mint, since))) reasons.push("a IA foi contra esta moeda há pouco (fica de fora por 2 h)");
+    if (!reasons.length && (await this.aiVetoedRecently(x.mint, aiSince))) reasons.push("a IA foi contra esta moeda há pouco (fica de fora por 2 h)");
 
     // 3) Real cost at that size, then the study again with the real cost.
     if (!reasons.length && plan?.plan) {
@@ -462,12 +453,12 @@ export class PumpRoom {
         overBudget = !this.ai.budgetOk();
         aiView = overBudget ? null : await this.ai.assess({
         contexto: room.key === "pump"
-          ? `${room.label}: analisar memecoin com base no grupo ${group}, no estudo histórico de 72 h e nos custos reais. Ser seletivo com golpes, liquidez e exaustão; nunca ignorar stop ou proteção global. `
+          ? `${room.label}: memecoin com pool já crescendo forte. O objetivo por operação é estimado pelo estudo histórico, mas não existe take-profit fixo individual; a carteira inteira é liquidada nas metas globais progressivas em BRL ou ao atingir drawdown global de 20%. Stop individual -20%; no máximo 90 min. `
           : `${room.label}: memecoin com pool já crescendo forte. Plano: comprar US$ ${pl.sizeUsd.toFixed(2)} e vender tudo automaticamente ao lucrar +US$ ${target.toFixed(2)} líquidos; stop -20%; no máximo 90 min. ` +
           "O estudo do histórico de 72 h (snapshots de 1 min) diz com que frequência setups iguais atingiram a alta necessária antes do stop. Seja cético: diga contra se os números parecerem pump artificial, distribuição ou exaustão.",
         token: x.symbol,
         nome: x.name,
-        grupo: group === "A" ? "pool +20% e preço +12% em 30 min" : group === "B" ? "pool +10% e preço +7% em 30 min" : "alta de 5m entre 5% e 30%, compras ≥55% e volume ≥US$ 3 mil",
+        grupo: group === "A" ? "pool +30% e preço +20% em 30 min" : "pool +15% e preço +10% em 30 min",
         crescimento_pool_30m_pct: pct1(v.poolGrowth),
         alta_preco_30m_pct: pct1(v.priceGrowth),
         distancia_da_maxima_30m_pct: pct1(v.fromHigh),
@@ -711,14 +702,19 @@ export class PumpRoom {
           }
           this.blocked = "liquidação global em andamento; novas entradas bloqueadas";
           for (const p of rows) {
+            const isLaura = String(p.symbol ?? "").toUpperCase() === LAURA_SYMBOL;
+            // Keep LAURA open when a profit milestone is reached; global drawdown protection still applies.
+            if (guard.liquidation_reason === "milestone" && isLaura) continue;
             if (p.status === "open" || p.status === "exit_stuck") await this.sell(p, reason);
           }
-          const { data: remaining } = await this.db.from("pump_positions").select("id").in("status", ["open", "closing", "exit_stuck"]);
+          const { data: remaining } = await this.db.from("pump_positions").select("id,symbol,last_value_usd").in("status", ["open", "closing", "exit_stuck"]).neq("symbol", LAURA_SYMBOL);
           if (!remaining?.length) {
             const finalLedger = await this.wallet.ledger();
+            const lauraValueUsd = rows.filter((p) => String(p.symbol ?? "").toUpperCase() === LAURA_SYMBOL && (p.status === "open" || p.status === "exit_stuck"))
+              .reduce((sum, p) => sum + Number(marked.get(String(p.id)) ?? p.last_value_usd ?? 0), 0);
             const finalEquity = (finalLedger["available:USDC"] ?? 0) +
               (finalLedger["withdrawing:USDC"] ?? 0) +
-              ((finalLedger["available:SOL"] ?? 0) + (finalLedger["withdrawing:SOL"] ?? 0)) * solUsd;
+              ((finalLedger["available:SOL"] ?? 0) + (finalLedger["withdrawing:SOL"] ?? 0)) * solUsd + lauraValueUsd;
             const { error: completeError } = await this.db.rpc("pump_equity_guard_complete", {
               p_equity_usd: finalEquity,
               p_usd_brl: usdBrl,
@@ -776,15 +772,16 @@ export class PumpRoom {
           ? "proteção global: patrimônio caiu 20% desde o maior saldo registrado"
           : `meta global de patrimônio atingida: R$ ${Number(persistedGuard.liquidation_target_brl).toFixed(2)}`;
         for (const p of rows) {
+          const isLaura = String(p.symbol ?? "").toUpperCase() === LAURA_SYMBOL;
+          if (persistedGuard.liquidation_reason === "milestone" && isLaura) continue;
           if (p.status === "open" || p.status === "exit_stuck") await this.sell(p, reason);
         }
         return;
       }
     }
 
-    // LAURA-only Sala Pump target: close when estimated net profit reaches R$ 100.
-    // Emergency loss protection and the 90-minute maximum hold remain active.
-    const lauraProfitTargetBrl = 100;
+    // LAURA has a one-off gross proceeds target of R$100; all other positions retain the normal Pump exits.
+    // Hard stop-loss and max-hold protections remain active for every token, including LAURA.
     for (const p of rows) {
       if (p.status !== "open") continue;
       const id = p.id as string;
@@ -797,16 +794,16 @@ export class PumpRoom {
       }
       const ret = value / basis - 1;
       const ageMin = (now - Date.parse(p.opened_at as string)) / 60_000;
+      const isLaura = String(p.symbol ?? "").toUpperCase() === LAURA_SYMBOL;
+      if (isLaura && usdBrl != null && usdBrl > 0 && value * usdBrl >= LAURA_MIN_GROSS_EXIT_BRL) {
+        await this.sell({ ...p, last_value_usd: value }, `LAURA: valor bruto estimado de venda atingiu R$ ${(value * usdBrl).toFixed(2)} (meta R$ ${LAURA_MIN_GROSS_EXIT_BRL.toFixed(2)})`);
+        continue;
+      }
       // Hard per-position loss cap in BRL. Include already-realized P&L/fees from this position,
       // convert using the live USD-BRL quote, and close the whole position on the next 5 s manage cycle.
       const netPnlUsd = value - basis + Number(p.realized_pnl_usd ?? 0);
-      const estimatedNetProfitBrl = usdBrl != null && usdBrl > 0
-        ? (netPnlUsd - PUMP_EXIT.sellFeeUsd) * usdBrl
-        : null;
       const stopLossUsd = usdBrl != null && usdBrl > 0 ? PUMP_EXIT.stopLossBrl / usdBrl : null;
-      if (estimatedNetProfitBrl != null && estimatedNetProfitBrl >= lauraProfitTargetBrl) {
-        await this.sell({ ...p, last_value_usd: value }, `meta de lucro líquido estimado atingida: R$ ${estimatedNetProfitBrl.toFixed(2)} (alvo R$ ${lauraProfitTargetBrl.toFixed(2)})`);
-      } else if (stopLossUsd != null && netPnlUsd <= -stopLossUsd) {
+      if (stopLossUsd != null && netPnlUsd <= -stopLossUsd) {
         const lossBrl = Math.abs(netPnlUsd * usdBrl);
         await this.sell({ ...p, last_value_usd: value }, `stop de perda: prejuízo de R$ ${lossBrl.toFixed(2)} (limite R$ ${PUMP_EXIT.stopLossBrl.toFixed(2)})`);
       } else if (ret <= PUMP_EXIT.stopLoss) {
