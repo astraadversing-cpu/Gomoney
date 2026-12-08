@@ -708,7 +708,7 @@ export class PumpRoom {
           for (const p of rows) {
             const isLaura = String(p.symbol ?? "").toUpperCase() === LAURA_SYMBOL;
             // Keep LAURA open when a profit milestone is reached; global drawdown protection still applies.
-            if (guard.liquidation_reason === "milestone" && isLaura) continue;
+            if (guard.liquidation_reason === "milestone") continue;
             if (p.status === "open" || p.status === "exit_stuck") await this.sell(p, reason);
           }
           const { data: remaining } = await this.db.from("pump_positions").select("id,symbol,last_value_usd").in("status", ["open", "closing", "exit_stuck"]).neq("symbol", LAURA_SYMBOL);
@@ -777,11 +777,19 @@ export class PumpRoom {
           : `meta global de patrimônio atingida: R$ ${Number(persistedGuard.liquidation_target_brl).toFixed(2)}`;
         for (const p of rows) {
           const isLaura = String(p.symbol ?? "").toUpperCase() === LAURA_SYMBOL;
-          if (persistedGuard.liquidation_reason === "milestone" && isLaura) continue;
+          if (persistedGuard.liquidation_reason === "milestone") continue;
           if (p.status === "open" || p.status === "exit_stuck") await this.sell(p, reason);
         }
         return;
       }
+    }
+
+    const flowByMint = new Map<string, Record<string, unknown>>();
+    if (rows.length) {
+      const { data: flowRows } = await this.db.from("tokens")
+        .select("mint,change_m5,change_h1,buys_m5,sells_m5,volume_m5,liquidity_usd,snapshot_at")
+        .in("mint", rows.map((p) => p.mint as string));
+      for (const r of flowRows ?? []) flowByMint.set(String(r.mint), r as Record<string, unknown>);
     }
 
     // LAURA has a one-off gross proceeds target of R$100; all other positions retain the normal Pump exits.
@@ -806,14 +814,47 @@ export class PumpRoom {
       // Hard per-position loss cap in BRL. Include already-realized P&L/fees from this position,
       // convert using the live USD-BRL quote, and close the whole position on the next 5 s manage cycle.
       const netPnlUsd = value - basis + Number(p.realized_pnl_usd ?? 0);
+      const partials = Number(p.partials ?? 0);
+      const peakValue = Math.max(Number(p.peak_value_usd ?? 0), value);
+      // Momentum-aware runner: distinguish a healthy dip (buyers + liquidity holding)
+      // from distribution (sellers dominating, liquidity leaving, sharp 5m reversal).
+      const flow = flowByMint.get(String(p.mint));
+      const buys = Number(flow?.buys_m5 ?? 0), sells = Number(flow?.sells_m5 ?? 0);
+      const buyShare = buys + sells > 0 ? buys / (buys + sells) : null;
+      const changeM5 = flow?.change_m5 == null ? null : Number(flow.change_m5);
+      const liqNow = flow?.liquidity_usd == null ? null : Number(flow.liquidity_usd);
+      const liqEntry = Number(p.entry_liquidity_usd ?? 0);
+      const liqRatio = liqNow != null && liqEntry > 0 ? liqNow / liqEntry : null;
+      const explosive = buyShare != null && buyShare >= 0.65 && changeM5 != null && changeM5 >= 15 && (liqRatio == null || liqRatio >= 1);
+      const healthyDip = buyShare != null && buyShare >= 0.55 && (liqRatio == null || liqRatio >= 0.95) && (changeM5 == null || changeM5 >= -8);
+      const distribution = (buyShare != null && buyShare <= 0.42 && changeM5 != null && changeM5 <= -5) ||
+        (liqRatio != null && liqRatio <= 0.85) || (changeM5 != null && changeM5 <= -18 && buyShare != null && buyShare < 0.5);
+      if (!isLaura && distribution && netPnlUsd > 0 && peakValue > 0 && value <= peakValue * 0.93) {
+        await this.sell({ ...p, last_value_usd: value }, `distribuição detectada (compradores ${buyShare == null ? "?" : Math.round(buyShare*100)}%, 5m ${changeM5?.toFixed(1) ?? "?"}%, liquidez ${liqRatio == null ? "?" : Math.round(liqRatio*100)+"% da entrada"}): garantindo lucro antes da queda maior`);
+        continue;
+      }
+      if (!isLaura && distribution && ret <= -0.10) {
+        await this.sell({ ...p, last_value_usd: value }, `distribuição confirmada em posição negativa (${Math.round(ret*100)}%): saindo antes do stop máximo`);
+        continue;
+      }
+      if (!isLaura && partials === 0 && usdBrl != null && usdBrl > 0 && netPnlUsd * usdBrl >= PUMP_EXIT.profitTargetBrl) {
+        const fraction = explosive ? 0.25 : 0.5;
+        await this.sell({ ...p, last_value_usd: value }, `meta inicial de +R$ ${(netPnlUsd * usdBrl).toFixed(2)}: realizando ${Math.round(fraction*100)}%${explosive ? " (boom forte: deixando 75% correr)" : ""} e protegendo o restante`, fraction);
+        continue;
+      }
+      const trail = explosive ? 0.25 : healthyDip ? 0.22 : 0.15;
+      if (!isLaura && partials > 0 && peakValue > 0 && value <= peakValue * (1 - trail) && netPnlUsd > 0) {
+        await this.sell({ ...p, last_value_usd: value }, `proteção móvel de ${Math.round(trail*100)}%: força compradora/liquidez não sustentou mais o topo; garantindo lucro de +US$ ${netPnlUsd.toFixed(2)}`);
+        continue;
+      }
       const stopLossUsd = usdBrl != null && usdBrl > 0 ? PUMP_EXIT.stopLossBrl / usdBrl : null;
       if (stopLossUsd != null && netPnlUsd <= -stopLossUsd) {
         const lossBrl = Math.abs(netPnlUsd * usdBrl);
         await this.sell({ ...p, last_value_usd: value }, `stop de perda: prejuízo de R$ ${lossBrl.toFixed(2)} (limite R$ ${PUMP_EXIT.stopLossBrl.toFixed(2)})`);
       } else if (ret <= PUMP_EXIT.stopLoss) {
         await this.sell({ ...p, last_value_usd: value }, `stop percentual de segurança: ${Math.round(ret * 100)}%`);
-      } else if (ageMin >= PUMP_EXIT.maxHoldMin) {
-        await this.sell({ ...p, last_value_usd: value }, `tempo máximo de ${PUMP_EXIT.maxHoldMin} min (${Math.round(ret * 100)}%)`);
+      } else if (ageMin >= (partials > 0 ? 240 : PUMP_EXIT.maxHoldMin)) {
+        await this.sell({ ...p, last_value_usd: value }, `tempo máximo de ${partials > 0 ? 240 : PUMP_EXIT.maxHoldMin} min (${Math.round(ret * 100)}%)`);
       }
     }
   }
