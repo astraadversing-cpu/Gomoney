@@ -30,7 +30,7 @@ export const PUMP_RULES = {
   /** Never aim below this: smaller would be eaten by fees. */
   minTargetPct: 0.05,
   minTargetUsd: 0.2,
-  minTradeUsd: 5,
+  minTradeUsd: 2,
   maxTradeUsd: 60,
   /** Owner rule (dez/2026): one coin at a time (across both rooms, enforced by the engine). */
   maxOpen: 1,
