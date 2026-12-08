@@ -14,6 +14,8 @@ export const PUMP_RULES = {
   /** Setup A: pool +30% and price +20% in 30 min. Setup B: pool +15% and price +10% in 30 min. */
   groupA: { pool: 0.3, price: 0.2 },
   groupB: { pool: 0.15, price: 0.1 },
+  /** Early setup C: 5-minute momentum; evaluated with its own 72-hour historical study. */
+  groupC: { minChangeM5: 8, maxChangeM5: 35, minBuyShare: 0.6, minVolumeM5Usd: 5_000 },
   /** Price more than this above 30 min ago = parabolic, skipped. */
   maxPriceRun30: 3,
   /** Still riding the move: no more than 8% below the 30-min high. */
