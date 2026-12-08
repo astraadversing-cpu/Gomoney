@@ -10,8 +10,8 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
   appleWebApp: { capable: true, title: "GoMoney", statusBarStyle: "black-translucent" },
   icons: {
-    icon: [{ url: "/gomoney-icon-180.png?v=4", type: "image/png", sizes: "180x180" }],
-    apple: [{ url: "/gomoney-icon-180.png?v=4", type: "image/png", sizes: "180x180" }],
+    icon: [{ url: "/gomoney-icon-180.png?v=5", type: "image/png", sizes: "180x180" }],
+    apple: [{ url: "/gomoney-icon-180.png?v=5", type: "image/png", sizes: "180x180" }],
   },
   manifest: "/manifest.webmanifest",
 };
