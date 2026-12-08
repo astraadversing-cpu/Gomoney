@@ -234,7 +234,9 @@ export class PumpRoom {
     if (error) throw new Error(`pump_live_setups: ${error.message}`);
     // pump_live_setups is the Pump market feed; pin it to the exact LAURA mint only.
     // If that token is absent from the Pump feed, the bot waits and never substitutes a same-ticker coin.
-    const rows = ((Array.isArray(data) ? data : []) as LiveSetup[]).filter((row) => row.mint === TARGET_PUMP_MINT);
+    const rows = ((Array.isArray(data) ? data : []) as LiveSetup[]).filter((row) =>
+      row.mint === TARGET_PUMP_MINT && ["pumpfun", "pumpswap"].includes((row.dex_id ?? "").toLowerCase())
+    );
     this.watching = rows.length;
     this.lastCycleAt = new Date().toISOString();
     const views = rows.map((x) => ({ x, v: classifyPumpSetup(x, now) })).filter(({ x }) => !isNotMemecoin(x.mint, x.symbol, x.p, this.wallet.solUsd));
