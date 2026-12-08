@@ -462,7 +462,7 @@ export class PumpRoom {
         overBudget = !this.ai.budgetOk();
         aiView = overBudget ? null : await this.ai.assess({
         contexto: room.key === "pump"
-          ? `${room.label}: memecoin com pool já crescendo forte. O objetivo por operação é estimado pelo estudo histórico, mas não existe take-profit fixo individual; a carteira inteira é liquidada nas metas globais progressivas em BRL ou ao atingir drawdown global de 20%. Stop individual -20%; no máximo 90 min. `
+          ? `${room.label}: alvo exclusivo LAURA. Buscar lucro líquido de R$ 100 por posição antes da venda por meta; manter stop de perda de R$ 7, stop percentual de segurança e limite de 90 min. As proteções globais de patrimônio continuam ativas. `
           : `${room.label}: memecoin com pool já crescendo forte. Plano: comprar US$ ${pl.sizeUsd.toFixed(2)} e vender tudo automaticamente ao lucrar +US$ ${target.toFixed(2)} líquidos; stop -20%; no máximo 90 min. ` +
           "O estudo do histórico de 72 h (snapshots de 1 min) diz com que frequência setups iguais atingiram a alta necessária antes do stop. Seja cético: diga contra se os números parecerem pump artificial, distribuição ou exaustão.",
         token: x.symbol,
@@ -782,7 +782,9 @@ export class PumpRoom {
       }
     }
 
-    // No fixed per-trade profit target in the Sala Pump. Keep the individual -20% stop and 90-minute time exit.
+    // LAURA-only Sala Pump target: close when estimated net profit reaches R$ 100.
+    // Emergency loss protection and the 90-minute maximum hold remain active.
+    const lauraProfitTargetBrl = 100;
     for (const p of rows) {
       if (p.status !== "open") continue;
       const id = p.id as string;
@@ -798,8 +800,13 @@ export class PumpRoom {
       // Hard per-position loss cap in BRL. Include already-realized P&L/fees from this position,
       // convert using the live USD-BRL quote, and close the whole position on the next 5 s manage cycle.
       const netPnlUsd = value - basis + Number(p.realized_pnl_usd ?? 0);
+      const estimatedNetProfitBrl = usdBrl != null && usdBrl > 0
+        ? (netPnlUsd - PUMP_EXIT.sellFeeUsd) * usdBrl
+        : null;
       const stopLossUsd = usdBrl != null && usdBrl > 0 ? PUMP_EXIT.stopLossBrl / usdBrl : null;
-      if (stopLossUsd != null && netPnlUsd <= -stopLossUsd) {
+      if (estimatedNetProfitBrl != null && estimatedNetProfitBrl >= lauraProfitTargetBrl) {
+        await this.sell({ ...p, last_value_usd: value }, `meta de lucro líquido estimado atingida: R$ ${estimatedNetProfitBrl.toFixed(2)} (alvo R$ ${lauraProfitTargetBrl.toFixed(2)})`);
+      } else if (stopLossUsd != null && netPnlUsd <= -stopLossUsd) {
         const lossBrl = Math.abs(netPnlUsd * usdBrl);
         await this.sell({ ...p, last_value_usd: value }, `stop de perda: prejuízo de R$ ${lossBrl.toFixed(2)} (limite R$ ${PUMP_EXIT.stopLossBrl.toFixed(2)})`);
       } else if (ret <= PUMP_EXIT.stopLoss) {
