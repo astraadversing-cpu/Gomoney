@@ -218,7 +218,7 @@ export class PumpRoom {
     this.studyLoadedAt = Date.now();
     await this.db.from("pump_study").upsert({ id: 1, at: new Date().toISOString(), result: data });
     const g = (k: string) => this.study?.groups.find((x) => x.group === k);
-    this.log("info", "sala pump: estudo atualizado", { A: g("A")?.n ?? 0, B: g("B")?.n ?? 0 });
+    this.log("info", "sala pump: estudo atualizado", { A: g("A")?.n ?? 0, B: g("B")?.n ?? 0, C: g("C")?.n ?? 0 });
   }
 
   // ------------------------------------------------------------------ hunt
