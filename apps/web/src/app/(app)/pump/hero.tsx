@@ -20,7 +20,7 @@ export function PumpHero() {
   const brl = fx?.usd_brl ?? null;
 
   const sol = p ? p.availableSol + p.withdrawingSol : 0;
-  const total = p ? p.availableUsdc + p.withdrawingUsdc + p.positionsValueUsd + (solUsd != null ? sol * solUsd : 0) : 0;
+  const total = p ? p.availableUsdc + (p.earnUsdc ?? 0) + p.withdrawingUsdc + p.positionsValueUsd + (solUsd != null ? sol * solUsd : 0) : 0;
   const unrealized = p ? p.positionsValueUsd - p.positionsCostUsd : 0;
   const previousTrend = useRef<{ total: number; direction: "up" | "down" | "flat" } | null>(null);
 
@@ -64,6 +64,7 @@ export function PumpHero() {
   const tiles: [string, string, string?, string?][] = p
     ? [
         ["Livre para operar", `${p.availableUsdc.toFixed(2)} USDC`, brl != null ? `R$ ${(p.availableUsdc * brl).toFixed(2)}` : undefined],
+        ["No Earn", usd(p.earnUsdc ?? 0)],
         ["Em posições", usd(p.positionsValueUsd), `${p.openPositions} aberta(s)`],
         ["SOL (taxas)", `${p.availableSol.toFixed(4)} SOL`, solUsd != null ? usd(p.availableSol * solUsd) : undefined],
         ["Resultado realizado", usd(p.realizedUsd), p.openPositions ? `não realizado ${unrealized >= 0 ? "+" : "−"}${usd(Math.abs(unrealized))}` : undefined, tone(p.realizedUsd)],
