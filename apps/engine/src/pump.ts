@@ -33,7 +33,7 @@ type Log = (level: "info" | "warn" | "error", msg: string, extra?: Record<string
 
 const RUG = "https://api.rugcheck.xyz";
 /** Setups looked at per cycle, best pool growth first (coins already vetoed are skipped quickly, so they no longer hide the others). */
-const MAX_FINALISTS = 6;
+const MAX_FINALISTS = 15;
 /** Exact LAURA (Laura Sats) mint verified on Pump.fun. The Pump room must ignore every other mint. */
 const EMERGENCY_QUOTE_MISSES = 3;
 const MAX_EXIT_FAILURES = 5;
@@ -257,9 +257,9 @@ export class PumpRoom {
         room.note("Sem estudo do histórico, não entro em nada. Tentando de novo em instantes.");
         continue;
       }
-      // Owner rule (dez/2026): ONE coin at a time across both rooms; the next buy only after the sale.
+      // Allow up to the configured number of simultaneous positions across both rooms.
       const held = await this.heldAnywhere();
-      const block = held.size > 0 ? `já tem ${held.size === 1 ? "uma moeda aberta" : `${held.size} moedas abertas`} (uma por vez: a próxima só depois da venda)` : await room.block();
+      const block = held.size >= PUMP_RULES.maxOpen ? `já tem ${held.size} posições abertas (limite ${PUMP_RULES.maxOpen})` : await room.block();
       if (room.key === "pump") this.blocked = block;
       if (block) {
         room.note(`Entradas em espera: ${block}. ${setups.length} moeda(s) com pool crescendo forte agora.`);
@@ -323,7 +323,7 @@ export class PumpRoom {
     return veto(a) || veto(b);
   }
 
-  /** Mints held right now in either room: one coin at a time across both (owner rule, dez/2026). */
+  /** Mints held right now in either room; shared cap is PUMP_RULES.maxOpen. */
   private async heldAnywhere(): Promise<Set<string>> {
     const [{ data: a }, { data: b }] = await Promise.all([
       this.db.from("pump_positions").select("mint").in("status", ["open", "closing", "exit_stuck"]),
@@ -396,7 +396,7 @@ export class PumpRoom {
 
     const p = await room.portfolio();
     if (p.openMints.has(x.mint)) return `${sym}: já estou nela.`;
-    if ((await this.heldAnywhere()).has(x.mint)) return `${sym}: a outra sala já está nela (uma moeda por vez).`;
+    if ((await this.heldAnywhere()).has(x.mint)) return `${sym}: a outra sala já está nela (limite global de posições atingido).`;
     const since = new Date(Date.now() - PUMP_RULES.cooldownMin * 60_000).toISOString();
     if (await room.recentlyTraded(x.mint, since)) reasons.push("já operada nas últimas 2 h (quarentena)");
 
@@ -462,12 +462,12 @@ export class PumpRoom {
         overBudget = !this.ai.budgetOk();
         aiView = overBudget ? null : await this.ai.assess({
         contexto: room.key === "pump"
-          ? `${room.label}: alvo exclusivo LAURA. Buscar lucro líquido de R$ 100 por posição antes da venda por meta; manter stop de perda de R$ 7, stop percentual de segurança e limite de 90 min. As proteções globais de patrimônio continuam ativas. `
+          ? `${room.label}: analisar memecoin com base no grupo ${group}, no estudo histórico de 72 h e nos custos reais. Ser seletivo com golpes, liquidez e exaustão; nunca ignorar stop ou proteção global. `
           : `${room.label}: memecoin com pool já crescendo forte. Plano: comprar US$ ${pl.sizeUsd.toFixed(2)} e vender tudo automaticamente ao lucrar +US$ ${target.toFixed(2)} líquidos; stop -20%; no máximo 90 min. ` +
           "O estudo do histórico de 72 h (snapshots de 1 min) diz com que frequência setups iguais atingiram a alta necessária antes do stop. Seja cético: diga contra se os números parecerem pump artificial, distribuição ou exaustão.",
         token: x.symbol,
         nome: x.name,
-        grupo: group === "A" ? "pool +30% e preço +20% em 30 min" : "pool +15% e preço +10% em 30 min",
+        grupo: group === "A" ? "pool +20% e preço +12% em 30 min" : group === "B" ? "pool +10% e preço +7% em 30 min" : "alta de 5m entre 5% e 30%, compras ≥55% e volume ≥US$ 3 mil",
         crescimento_pool_30m_pct: pct1(v.poolGrowth),
         alta_preco_30m_pct: pct1(v.priceGrowth),
         distancia_da_maxima_30m_pct: pct1(v.fromHigh),
