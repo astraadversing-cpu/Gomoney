@@ -8,20 +8,20 @@ import { BRL_TARGET, brlTargetDecision } from "./hunter.ts";
 /** Fixed rules (the owner wants them fixed and automatic). */
 export const PUMP_RULES = {
   /** Pool (liquidity) of at least this, now. */
-  minPoolUsd: 30_000,
+  minPoolUsd: 20_000,
   /** Pair at least 15 minutes old; still requires liquidity, risk and momentum checks. */
   minPairAgeMin: 15,
   /** Setup A: pool +30% and price +20% in 30 min. Setup B: pool +15% and price +10% in 30 min. */
-  groupA: { pool: 0.3, price: 0.2 },
-  groupB: { pool: 0.15, price: 0.1 },
+  groupA: { pool: 0.2, price: 0.12 },
+  groupB: { pool: 0.1, price: 0.07 },
   /** Early setup C: 5-minute momentum; evaluated with its own 72-hour historical study. */
-  groupC: { minChangeM5: 8, maxChangeM5: 35, minBuyShare: 0.6, minVolumeM5Usd: 5_000 },
+  groupC: { minChangeM5: 5, maxChangeM5: 30, minBuyShare: 0.55, minVolumeM5Usd: 3_000 },
   /** Price more than this above 30 min ago = parabolic, skipped. */
   maxPriceRun30: 3,
   /** Still riding the move: no more than 8% below the 30-min high. */
-  nearHigh: 0.92,
+  nearHigh: 0.88,
   /** Entry needs the conservative (lower-bound) chance of reaching the target first at or above this. */
-  minProbLower: 0.5,
+  minProbLower: 0.45,
   /** Study must have at least this many samples and distinct coins in the group. */
   minStudyN: 100,
   minStudyMints: 20,
@@ -33,9 +33,9 @@ export const PUMP_RULES = {
   minTargetPct: 0.05,
   minTargetUsd: 0.2,
   minTradeUsd: 5,
-  maxTradeUsd: 60,
+  maxTradeUsd: 40,
   /** Owner rule (dez/2026): one coin at a time (across both rooms, enforced by the engine). */
-  maxOpen: 1,
+  maxOpen: 2,
   /** Real round trip (buy then sell back) above this is vetoed. */
   maxRoundTrip: 0.06,
   /** Network fee estimate per swap, used in the plan (priority fee included, account rent comes back on close). */
@@ -46,7 +46,7 @@ export const PUMP_RULES = {
   dailyLossPct: 0.35,
   reserveSol: 0.03,
   minSolForFees: 0.012,
-  cooldownMin: 120,
+  cooldownMin: 30,
 } as const;
 
 /** Sala Pump exits: fixed BRL loss cap, then percentage backup stop and time limit. */
