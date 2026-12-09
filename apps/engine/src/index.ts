@@ -17,6 +17,7 @@ import { Pusher } from "./push.ts";
 import { SmartMoney } from "./smartmoney.ts";
 import { PumpRoom } from "./pump.ts";
 import { Earn } from "./earn.ts";
+import { backoffDelay, timedDbFetch } from "./resilience.ts";
 
 const VERSION = "1.0.1";
 // Compatibilidade com os nomes já cadastrados no Railway; não é necessário copiar nem expor segredos.
@@ -45,6 +46,8 @@ function log(level: "info" | "warn" | "error" | "fatal", msg: string, extra: Rec
 
 const supabase = createClient(requireEnv("SUPABASE_URL"), requireEnv("SUPABASE_SERVICE_ROLE_KEY"), {
   auth: { persistSession: false, autoRefreshToken: false },
+  // Anti-travamento: toda chamada ao banco tem teto de tempo (ver resilience.ts).
+  global: { fetch: timedDbFetch() },
 });
 
 const startedAt = new Date();
@@ -96,7 +99,7 @@ function persistentFailures(): string[] {
 }
 let stopping = false;
 
-const modules: WorkerInfo["modules"] = {
+const modules: NonNullable<WorkerInfo["modules"]> = {
   market: true,
   hunter: Boolean(titan), // paper trading needs real Jupiter quotes
   risk: Boolean(titan),
@@ -147,6 +150,7 @@ async function beat(status: string) {
     lastError = `heartbeat: ${error.message}`;
     noteFailure("heartbeat");
     log("error", "falha ao gravar heartbeat", { error: error.message });
+    throw new Error(error.message);
   }
 }
 
@@ -166,7 +170,7 @@ async function processCommands() {
     lastError = `commands: ${error.message}`;
     noteFailure("commands");
     log("error", "falha ao ler comandos", { error: error.message });
-    return;
+    throw new Error(error.message);
   }
   for (const cmd of (cmds ?? []) as CommandRow[]) {
     if (ASYNC_COMMANDS.has(cmd.type)) {
@@ -285,16 +289,20 @@ async function refreshFx() {
 }
 
 function loop(fn: () => Promise<void>, everyMs: number, name: string) {
+  let failures = 0;
   const run = async () => {
     if (stopping) return;
     try {
       await fn();
+      failures = 0;
     } catch (e) {
+      failures++;
       lastError = `${name}: ${(e as Error).message}`;
       noteFailure(name);
-      log("error", `erro no ciclo ${name}`, { error: (e as Error).message });
+      log("error", `erro no ciclo ${name}`, { error: (e as Error).message, failures });
     }
-    if (!stopping) setTimeout(run, everyMs);
+    // Banco/API caído: espaça as tentativas (backoff) em vez de martelar a cada ciclo.
+    if (!stopping) setTimeout(run, backoffDelay(everyMs, failures));
   };
   void run();
 }
@@ -316,7 +324,7 @@ process.on("unhandledRejection", (e) => {
 });
 
 log("info", "GoMoney engine iniciando", { version: VERSION });
-await beat("starting");
+await beat("starting").catch((e) => log("error", "heartbeat inicial falhou (banco fora?); ciclos seguem com backoff", { error: (e as Error).message }));
 loop(() => beat("running"), SAFE_HEARTBEAT_INTERVAL_MS, "heartbeat");
 loop(processCommands, COMMAND_POLL_MS, "commands");
 // Stage 3: market data (public sources only, no trading)
@@ -383,25 +391,44 @@ async function statusNote() {
 
 // FX + SOL price (also proves the Jupiter key every 5 min)
 loop(refreshFx, 600_000, "fx");
-// Stage 5: custody — wallet, deposits, reconciliation, withdrawals
-try {
-  await wallet.init();
-} catch (e) {
-  wallet.status = "error";
-  lastError = `wallet: ${(e as Error).message}`;
-  noteFailure("wallet");
-  log("error", "falha ao iniciar carteira", { error: (e as Error).message });
-}
-modules.wallet = wallet.ready;
-if (titan) await titan.recoverInterrupted().catch((e) => log("error", "falha na recuperação de ordens", { error: (e as Error).message }));
-modules.execution = wallet.ready && Boolean(executor);
-if (wallet.address) {
+// Stage 5: custody — wallet, deposits, reconciliation, withdrawals.
+// Anti-travamento: se o banco estiver fora na subida, a carteira tenta de novo a cada minuto até
+// carregar (sem precisar reiniciar o engine) e só então liga sync/saques/Earn e a recuperação de
+// ordens — posição aberta volta a ser acompanhada assim que a carteira volta.
+let walletLoopsStarted = false;
+let ordersRecovered = false;
+async function ensureWallet() {
+  if (!wallet.ready) {
+    try {
+      await wallet.init();
+    } catch (e) {
+      wallet.status = "error";
+      lastError = `wallet: ${(e as Error).message}`;
+      noteFailure("wallet");
+      log("error", "falha ao iniciar carteira (nova tentativa em 60s)", { error: (e as Error).message });
+    }
+  }
+  modules.wallet = wallet.ready;
+  modules.execution = wallet.ready && Boolean(executor);
+  if (!wallet.ready) return;
+  if (!ordersRecovered) {
+    ordersRecovered = true;
+    if (titan) await titan.recoverInterrupted().catch((e) => log("error", "falha na recuperação de ordens", { error: (e as Error).message }));
+    if (pump) await pump.recoverInterrupted().catch((e) => log("error", "sala pump: falha na recuperação de ordens", { error: (e as Error).message }));
+  }
+  if (walletLoopsStarted) return;
+  walletLoopsStarted = true;
   loop(async () => {
     await wallet.syncDeposits();
     await wallet.refresh();
   }, 60_000, "wallet.sync");
+  loop(() => wallet.processWithdrawals(), 20_000, "wallet.withdrawals");
+  // Rendimento: first run 90 s after the wallet is ready (reconciled), then every minute.
+  if (earn) setTimeout(() => loop(() => earn.tick(), 60_000, "earn"), 90_000);
+  log("info", "carteira pronta: sync, saques e Earn ligados");
 }
-if (wallet.ready) loop(() => wallet.processWithdrawals(), 20_000, "wallet.withdrawals");
+await ensureWallet();
+setTimeout(() => loop(ensureWallet, 60_000, "wallet.retry"), 60_000);
 // Sala Pump uses the already initialized Trading wallet. Sync/reconciliation/withdrawals run once above.
 // Stage 4: Hunter + paper trading (only when the owner turns the bot on, mode paper)
 await analyst.init();
@@ -431,12 +458,10 @@ if (smart.stats.enabled && !PAUSE_MARKET_RESEARCH) {
 } else {
   log("warn", "Smart Money desligado por configuração ou sem SOLANA_RPC_URL dedicada");
 }
-// Rendimento: first run 90 s after start (wallet reconciled), then every minute.
-if (earn && wallet.ready) setTimeout(() => loop(() => earn.tick(), 60_000, "earn"), 90_000);
 // Sala Pump: study of the recorded history + coins whose pool is growing; entries only while the owner keeps the robot on; exits always protected.
 if (pump) {
   await pumpAnalyst.init();
-  await pump.recoverInterrupted().catch((e) => log("error", "sala pump: falha na recuperação de ordens", { error: (e as Error).message }));
+  // recoverInterrupted roda em ensureWallet, quando a carteira carregar.
   // Study first (72 h replay), then the hunt every 30 s on the monitored universe.
   if (!PAUSE_MARKET_RESEARCH) {
     setTimeout(() => void pump.refreshStudy(true).catch((e) => log("warn", "sala pump: estudo inicial falhou", { error: (e as Error).message })), 40_000);
