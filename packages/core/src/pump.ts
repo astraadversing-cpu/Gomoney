@@ -122,7 +122,8 @@ export function classifyPumpSetup(x: LiveSetup, now: number, r = PUMP_RULES): Se
   if ((l ?? 0) < r.minPoolUsd) v.reasons.push(`pool abaixo de US$ ${r.minPoolUsd / 1000} mil`);
   if (v.ageMin == null) v.reasons.push("idade do par indisponível");
   else if (v.ageMin < r.minPairAgeMin) v.reasons.push("moeda nova demais");
-  if (v.fromHigh != null) {
+  if (v.fromHigh == null) v.reasons.push("máxima de 30 min indisponível");
+  else {
     const pullback = -v.fromHigh;
     if (pullback < r.minPullbackFromHigh) v.reasons.push("preço colado à máxima: aguardando recuo controlado");
     else if (pullback > r.maxPullbackFromHigh) v.reasons.push("recuo excessivo desde a máxima de 30 min");
