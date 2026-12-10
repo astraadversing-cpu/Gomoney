@@ -103,7 +103,7 @@ test("plan: fixed target, about US$ 10 per trade, refused when the chance is too
     assert.ok(ok.plan!.sizeUsd >= 5 && ok.plan!.sizeUsd <= 10, String(ok.plan!.sizeUsd));
     assert.ok(ok.plan!.chance.lower >= testRules.minProbLower && ok.plan!.evUsd > 0);
   }
-  const tiny = planPumpEntry({ study: STUDY, group: "B", equityUsd: 7, freeUsd: 7, maxTargetUsd: 0.7, roundTrip: 0.03 }, testRules);
+  const tiny = planPumpEntry({ study: STUDY, group: "B", equityUsd: 7, freeUsd: 7, maxTargetUsd: 0.7, roundTrip: 0.03 });
   assert.equal(tiny.plan, null);
   assert.match(tiny.reason!, /^melhor chance/);
   const broke = planPumpEntry({ study: STUDY, group: "B", equityUsd: 4, freeUsd: 4, maxTargetUsd: 0.7, roundTrip: 0.03 }, testRules);
