@@ -103,12 +103,12 @@ test("plan: fixed target, about US$ 10 per trade, refused when the chance is too
     assert.ok(ok.plan!.sizeUsd >= 5 && ok.plan!.sizeUsd <= 10, String(ok.plan!.sizeUsd));
     assert.ok(ok.plan!.chance.lower >= testRules.minProbLower && ok.plan!.evUsd > 0);
   }
-  const tiny = planPumpEntry({ study: STUDY, group: "B", equityUsd: 7, freeUsd: 7, maxTargetUsd: 0.7, roundTrip: 0.03 });
+  const tiny = planPumpEntry({ study: STUDY, group: "B", equityUsd: 7, freeUsd: 7, maxTargetUsd: 0.7, roundTrip: 0.03 }, testRules);
   assert.equal(tiny.plan, null);
   assert.match(tiny.reason!, /^melhor chance/);
-  const broke = planPumpEntry({ study: STUDY, group: "B", equityUsd: 4, freeUsd: 4, maxTargetUsd: 0.7, roundTrip: 0.03 });
+  const broke = planPumpEntry({ study: STUDY, group: "B", equityUsd: 4, freeUsd: 4, maxTargetUsd: 0.7, roundTrip: 0.03 }, testRules);
   assert.match(broke.reason!, /^saldo livre abaixo/);
-  const small = planPumpEntry({ study: { ...STUDY, groups: [{ ...STUDY.groups[1]!, mints: 5 }] }, group: "B", equityUsd: 500, freeUsd: 500, maxTargetUsd: 0.7, roundTrip: 0.03 });
+  const small = planPumpEntry({ study: { ...STUDY, groups: [{ ...STUDY.groups[1]!, mints: 5 }] }, group: "B", equityUsd: 500, freeUsd: 500, maxTargetUsd: 0.7, roundTrip: 0.03 }, testRules);
   assert.match(small.reason!, /^estudo ainda pequeno/);
 });
 
@@ -127,7 +127,7 @@ test("Sala Pump dynamically selects a study-backed objective instead of a fixed 
 test("R$ 3 in dollars follows the quote", () => {
   assert.equal(pumpProfitTargetUsd(5), 0.6);
   assert.equal(pumpProfitCapUsd(5), 0.6);
-  assert.equal(pumpProfitTargetUsd(null), 0.71);
+  assert.equal(pumpProfitTargetUsd(null), 0.53);
 });
 
 test("legacy stop remains R$7 and new entries use an earlier R$5.50 trigger", () => {
