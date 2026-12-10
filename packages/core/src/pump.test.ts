@@ -64,6 +64,7 @@ test("no setup: new coin, small pool, fell from the high, sellers, flat", () => 
   assert.ok(classifyPumpSetup(live({ hi30: 0.0015 }), NOW).reasons.includes("caiu da máxima de 30 min"));
   assert.ok(classifyPumpSetup(live({ hi30: 0.0012 }), NOW).reasons.includes("preço colado à máxima: aguardando recuo controlado"));
   assert.ok(classifyPumpSetup(live({ change_m5: 15 }), NOW).reasons.includes("alta acelerada demais nos últimos 5 min"));
+  assert.ok(classifyPumpSetup(live({ p: 0.0015, p30: 0.001 }), NOW).reasons.includes("alta vertical demais"));
   assert.ok(classifyPumpSetup(live({ bu: 100, se: 200 }), NOW).reasons.includes("fluxo comprador insuficiente ou indisponível"));
   assert.ok(classifyPumpSetup(live({ bu: null, se: null }), NOW).reasons.includes("fluxo comprador insuficiente ou indisponível"));
   assert.ok(classifyPumpSetup(live({ bu: 100, se: 200 }), NOW).reasons.includes("vendedores dominando"));
