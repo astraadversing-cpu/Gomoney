@@ -14,10 +14,9 @@ export const PUMP_RULES = {
   /** Setup A: pool +30% and price +20% in 30 min. Setup B: pool +15% and price +10% in 30 min. */
   groupA: { pool: 0.3, price: 0.2 },
   groupB: { pool: 0.15, price: 0.1 },
-  /** Price more than this above 30 min ago = parabolic, skipped. */
-  maxPriceRun30: 3,
-  /** Reject entries at the exact top: require a controlled 1–6% pullback from the 30-min high. */
-  nearHigh: 0.94,
+  /** Reject overheated 30-minute moves; setup thresholds are only 10–20%. */
+  maxPriceRun30: 0.35,
+  /** Require a controlled 1–6% pullback from the 30-minute high, not an entry at the top. */
   minPullbackFromHigh: 0.01,
   maxPullbackFromHigh: 0.06,
   /** Avoid buying a candle that has already spiked more than 12% in five minutes. */
@@ -121,7 +120,6 @@ export function classifyPumpSetup(x: LiveSetup, now: number, r = PUMP_RULES): Se
   if ((l ?? 0) < r.minPoolUsd) v.reasons.push(`pool abaixo de US$ ${r.minPoolUsd / 1000} mil`);
   if (v.ageMin == null) v.reasons.push("idade do par indisponível");
   else if (v.ageMin < r.minPairAgeMin) v.reasons.push("moeda nova demais");
-  if (v.fromHigh != null && v.fromHigh < r.nearHigh - 1) v.reasons.push("caiu da máxima de 30 min");
   if (v.fromHigh != null) {
     const pullback = -v.fromHigh;
     if (pullback < r.minPullbackFromHigh) v.reasons.push("preço colado à máxima: aguardando recuo controlado");
