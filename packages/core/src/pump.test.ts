@@ -55,13 +55,17 @@ const STUDY: PumpStudy = {
 
 test("growing pool and price near the high → setup B; +30%/+20% → A", () => {
   assert.equal(classifyPumpSetup(live(), NOW).group, "B");
-  assert.equal(classifyPumpSetup(live({ l: 90_000, l30: 60_000, p: 0.0013, p30: 0.001, hi30: 0.0013 }), NOW).group, "A");
+  assert.equal(classifyPumpSetup(live({ l: 90_000, l30: 60_000, p: 0.0013, p30: 0.001, hi30: 0.00133 }), NOW).group, "A");
 });
 
 test("no setup: new coin, small pool, fell from the high, sellers, flat", () => {
   assert.ok(classifyPumpSetup(live({ pair_created_at: new Date(NOW - 20 * 60_000).toISOString() }), NOW).reasons.includes("moeda nova demais"));
   assert.ok(classifyPumpSetup(live({ l: 20_000, l30: 15_000 }), NOW).reasons.some((r) => r.startsWith("pool abaixo")));
   assert.ok(classifyPumpSetup(live({ hi30: 0.0015 }), NOW).reasons.includes("caiu da máxima de 30 min"));
+  assert.ok(classifyPumpSetup(live({ hi30: 0.0012 }), NOW).reasons.includes("preço colado à máxima: aguardando recuo controlado"));
+  assert.ok(classifyPumpSetup(live({ change_m5: 15 }), NOW).reasons.includes("alta acelerada demais nos últimos 5 min"));
+  assert.ok(classifyPumpSetup(live({ bu: 100, se: 200 }), NOW).reasons.includes("fluxo comprador insuficiente ou indisponível"));
+  assert.ok(classifyPumpSetup(live({ bu: null, se: null }), NOW).reasons.includes("fluxo comprador insuficiente ou indisponível"));
   assert.ok(classifyPumpSetup(live({ bu: 100, se: 200 }), NOW).reasons.includes("vendedores dominando"));
   const flat = classifyPumpSetup(live({ l30: 78_000, p30: 0.00118 }), NOW);
   assert.equal(flat.group, null);
@@ -121,8 +125,8 @@ test("R$ 4 in dollars follows the quote", () => {
   assert.equal(pumpProfitTargetUsd(null), 0.71);
 });
 
-test("Sala Pump default loss limit is R$4; percentage stop remains as backup", () => {
-  assert.equal(PUMP_EXIT.stopLossBrl, 4);
+test("Sala Pump loss limit is R$7; percentage stop remains as backup", () => {
+  assert.equal(PUMP_EXIT.stopLossBrl, 7);
   assert.equal(PUMP_EXIT.stopLoss, -0.2);
   assert.equal(PUMP_EXIT.maxHoldMin, 90);
 });
