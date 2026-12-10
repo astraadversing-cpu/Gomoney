@@ -1,0 +1,41 @@
+name: Engine safety checks
+
+on:
+  pull_request:
+    paths:
+      - "apps/engine/**"
+      - "packages/core/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".github/workflows/engine-safety-checks.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/engine/**"
+      - "packages/core/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.0
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @gostock/core test
+      - run: pnpm --filter @gostock/engine test
+      - run: pnpm --filter @gostock/core typecheck
+      - run: pnpm --filter @gostock/engine typecheck

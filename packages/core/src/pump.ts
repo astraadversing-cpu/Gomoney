@@ -14,10 +14,15 @@ export const PUMP_RULES = {
   /** Setup A: pool +30% and price +20% in 30 min. Setup B: pool +15% and price +10% in 30 min. */
   groupA: { pool: 0.3, price: 0.2 },
   groupB: { pool: 0.15, price: 0.1 },
-  /** Price more than this above 30 min ago = parabolic, skipped. */
-  maxPriceRun30: 3,
-  /** Still riding the move: no more than 8% below the 30-min high. */
-  nearHigh: 0.96,
+  /** Reject overheated 30-minute moves; setup thresholds are only 10–20%. */
+  maxPriceRun30: 0.35,
+  /** Require a controlled 1–6% pullback from the 30-minute high, not an entry at the top. */
+  minPullbackFromHigh: 0.01,
+  maxPullbackFromHigh: 0.06,
+  /** Avoid buying a candle that has already spiked more than 12% in five minutes. */
+  maxChangeM5: 12,
+  /** Require at least 55% of recent trades to be buys; missing flow data fails closed. */
+  minBuyRatio: 0.55,
   /** Entry needs the conservative (lower-bound) chance of reaching the target first at or above this. */
   minProbLower: 0.6,
   /** Study must have at least this many samples and distinct coins in the group. */
@@ -49,8 +54,10 @@ export const PUMP_RULES = {
 
 /** Sala Pump exits: fixed BRL loss cap, then percentage backup stop and time limit. */
 export const PUMP_EXIT = {
-  /** Close the full position when net unrealized + realized P&L reaches -R$ 7. */
+  /** Legacy hard loss threshold retained for positions opened before the new policy. */
   stopLossBrl: 7,
+  /** Earlier trigger for newly opened positions; leaves execution/slippage room before the legacy R$7 threshold. */
+  newEntryStopLossBrl: 5.5,
   /** Owner rule (dez/2026), both rooms: at +R$ 3 net sells everything at once. */
   profitTargetBrl: 3,
   profitCapBrl: 3,
@@ -115,7 +122,15 @@ export function classifyPumpSetup(x: LiveSetup, now: number, r = PUMP_RULES): Se
   if ((l ?? 0) < r.minPoolUsd) v.reasons.push(`pool abaixo de US$ ${r.minPoolUsd / 1000} mil`);
   if (v.ageMin == null) v.reasons.push("idade do par indisponível");
   else if (v.ageMin < r.minPairAgeMin) v.reasons.push("moeda nova demais");
-  if (v.fromHigh != null && v.fromHigh < r.nearHigh - 1) v.reasons.push("caiu da máxima de 30 min");
+  if (v.fromHigh == null) v.reasons.push("máxima de 30 min indisponível");
+  else {
+    const pullback = -v.fromHigh;
+    if (pullback < r.minPullbackFromHigh) v.reasons.push("preço colado à máxima: aguardando recuo controlado");
+    else if (pullback > r.maxPullbackFromHigh) v.reasons.push("recuo excessivo desde a máxima de 30 min");
+  }
+  if (v.buyRatio == null || v.buyRatio < r.minBuyRatio) v.reasons.push("fluxo comprador insuficiente ou indisponível");
+  if (x.change_m5 == null || !Number.isFinite(Number(x.change_m5))) v.reasons.push("variação de 5 min indisponível");
+  else if (Number(x.change_m5) > r.maxChangeM5) v.reasons.push("alta acelerada demais nos últimos 5 min");
   if (bu < se) v.reasons.push("vendedores dominando");
   if (v.priceGrowth != null && v.priceGrowth > r.maxPriceRun30) v.reasons.push("alta vertical demais");
   if (v.reasons.length) return v;
@@ -309,6 +324,16 @@ export interface PumpOpen {
 }
 
 export type PumpExit = { action: "hold"; reason: null } | { action: "exit"; reason: string } | { action: "partial"; fraction: number; reason: string };
+
+/**
+ * BRL stop trigger converted to USD. Only positions explicitly tagged with [risk-v2]
+ * receive the earlier trigger; legacy open positions keep the original R$7 rule.
+ */
+export function pumpStopLossTriggerUsd(usdBrl: number | null, entryReason: string | null, x = PUMP_EXIT): number | null {
+  if (usdBrl == null || !Number.isFinite(usdBrl) || usdBrl <= 0) return null;
+  const limitBrl = entryReason?.includes("[risk-v2]") ? x.newEntryStopLossBrl : x.stopLossBrl;
+  return limitBrl / usdBrl;
+}
 
 /** R$ 10 cap in dollars at the current quote. */
 export function pumpProfitCapUsd(usdBrl: number | null, x = PUMP_EXIT): number {

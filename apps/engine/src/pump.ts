@@ -18,6 +18,7 @@ import {
   planPumpEntryDynamic,
   pumpProfitCapUsd,
   pumpProfitTargetUsd,
+  pumpStopLossTriggerUsd,
   riskFromRugcheck,
   type LiveSetup,
   type PumpInfo,
@@ -572,7 +573,8 @@ export class PumpRoom {
     room.note(room.key === "pump"
       ? `Entrando em ${sym} com US$ ${pl.sizeUsd.toFixed(2)}; objetivo estimado pelo estudo, com saída guiada pelo patrimônio total da Sala Pump. ${aiView ? aiView.thesis.slice(0, 110) : why}`
       : `Entrando em ${sym} com US$ ${pl.sizeUsd.toFixed(2)} para buscar +US$ ${target.toFixed(2)}: ${aiView ? aiView.thesis.slice(0, 140) : why}`);
-    await room.buy({ mint: x.mint, symbol: x.symbol, name: x.name, size: pl.sizeUsd, target: pl.targetUsd, score: Math.round(pl.chance.lower * 100), reason: why, aiThesis: aiView?.thesis ?? null, candidateId: candId, quotedTokenAtomic: rt.tokenAtomic, quotedSellUsd: rt.sellUsd, roundTripCost: rt.cost, mcap: x.mcap, liquidity: x.l, priceUsd: x.p ?? null, volumeM5: x.vol_m5 ?? null, riskLevel: risk ?? null, graduated: true });
+    const entryReason = room.key === "pump" ? `[risk-v2] ${why}` : why;
+    await room.buy({ mint: x.mint, symbol: x.symbol, name: x.name, size: pl.sizeUsd, target: pl.targetUsd, score: Math.round(pl.chance.lower * 100), reason: entryReason, aiThesis: aiView?.thesis ?? null, candidateId: candId, quotedTokenAtomic: rt.tokenAtomic, quotedSellUsd: rt.sellUsd, roundTripCost: rt.cost, mcap: x.mcap, liquidity: x.l, priceUsd: x.p ?? null, volumeM5: x.vol_m5 ?? null, riskLevel: risk ?? null, graduated: true });
     return null;
   }
 
@@ -922,10 +924,11 @@ export class PumpRoom {
         await this.sell({ ...p, last_value_usd: value }, `proteção móvel de ${Math.round(trail*100)}%: força compradora/liquidez não sustentou mais o topo; garantindo lucro de +US$ ${netPnlUsd.toFixed(2)}`);
         continue;
       }
-      const stopLossUsd = usdBrl != null && usdBrl > 0 ? PUMP_EXIT.stopLossBrl / usdBrl : null;
+      const stopLossUsd = pumpStopLossTriggerUsd(usdBrl, String(p.entry_reason ?? ""));
       if (stopLossUsd != null && netPnlUsd <= -stopLossUsd) {
-        const lossBrl = Math.abs(netPnlUsd * usdBrl);
-        await this.sell({ ...p, last_value_usd: value }, `stop de perda: prejuízo de R$ ${lossBrl.toFixed(2)} (limite R$ ${PUMP_EXIT.stopLossBrl.toFixed(2)})`);
+        const lossBrl = Math.abs(netPnlUsd * (usdBrl ?? 0));
+        const stopLimitBrl = String(p.entry_reason ?? "").includes("[risk-v2]") ? PUMP_EXIT.newEntryStopLossBrl : PUMP_EXIT.stopLossBrl;
+        await this.sell({ ...p, last_value_usd: value }, `stop de perda: prejuízo de R$ ${lossBrl.toFixed(2)} (gatilho R$ ${stopLimitBrl.toFixed(2)})`);
       } else if (ret <= PUMP_EXIT.stopLoss) {
         await this.sell({ ...p, last_value_usd: value }, `stop percentual de segurança: ${Math.round(ret * 100)}%`);
       } else if (ageMin >= (partials > 0 ? 240 : PUMP_EXIT.maxHoldMin)) {
