@@ -54,8 +54,10 @@ export const PUMP_RULES = {
 
 /** Sala Pump exits: fixed BRL loss cap, then percentage backup stop and time limit. */
 export const PUMP_EXIT = {
-  /** Close the full position when net unrealized + realized P&L reaches -R$ 7. */
+  /** Legacy hard loss threshold retained for positions opened before the new policy. */
   stopLossBrl: 7,
+  /** Earlier trigger for newly opened positions; leaves execution/slippage room before the legacy R$7 threshold. */
+  newEntryStopLossBrl: 5.5,
   /** Owner rule (dez/2026), both rooms: at +R$ 3 net sells everything at once. */
   profitTargetBrl: 3,
   profitCapBrl: 3,
@@ -321,6 +323,16 @@ export interface PumpOpen {
 }
 
 export type PumpExit = { action: "hold"; reason: null } | { action: "exit"; reason: string } | { action: "partial"; fraction: number; reason: string };
+
+/**
+ * BRL stop trigger converted to USD. Only positions explicitly tagged with [risk-v2]
+ * receive the earlier trigger; legacy open positions keep the original R$7 rule.
+ */
+export function pumpStopLossTriggerUsd(usdBrl: number | null, entryReason: string | null, x = PUMP_EXIT): number | null {
+  if (usdBrl == null || !Number.isFinite(usdBrl) || usdBrl <= 0) return null;
+  const limitBrl = entryReason?.includes("[risk-v2]") ? x.newEntryStopLossBrl : x.stopLossBrl;
+  return limitBrl / usdBrl;
+}
 
 /** R$ 10 cap in dollars at the current quote. */
 export function pumpProfitCapUsd(usdBrl: number | null, x = PUMP_EXIT): number {
