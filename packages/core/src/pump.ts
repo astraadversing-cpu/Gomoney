@@ -16,8 +16,14 @@ export const PUMP_RULES = {
   groupB: { pool: 0.15, price: 0.1 },
   /** Price more than this above 30 min ago = parabolic, skipped. */
   maxPriceRun30: 3,
-  /** Still riding the move: no more than 8% below the 30-min high. */
-  nearHigh: 0.96,
+  /** Reject entries at the exact top: require a controlled 1–6% pullback from the 30-min high. */
+  nearHigh: 0.94,
+  minPullbackFromHigh: 0.01,
+  maxPullbackFromHigh: 0.06,
+  /** Avoid buying a candle that has already spiked more than 12% in five minutes. */
+  maxChangeM5: 12,
+  /** Require at least 55% of recent trades to be buys; missing flow data fails closed. */
+  minBuyRatio: 0.55,
   /** Entry needs the conservative (lower-bound) chance of reaching the target first at or above this. */
   minProbLower: 0.6,
   /** Study must have at least this many samples and distinct coins in the group. */
@@ -116,6 +122,14 @@ export function classifyPumpSetup(x: LiveSetup, now: number, r = PUMP_RULES): Se
   if (v.ageMin == null) v.reasons.push("idade do par indisponível");
   else if (v.ageMin < r.minPairAgeMin) v.reasons.push("moeda nova demais");
   if (v.fromHigh != null && v.fromHigh < r.nearHigh - 1) v.reasons.push("caiu da máxima de 30 min");
+  if (v.fromHigh != null) {
+    const pullback = -v.fromHigh;
+    if (pullback < r.minPullbackFromHigh) v.reasons.push("preço colado à máxima: aguardando recuo controlado");
+    else if (pullback > r.maxPullbackFromHigh) v.reasons.push("recuo excessivo desde a máxima de 30 min");
+  }
+  if (v.buyRatio == null || v.buyRatio < r.minBuyRatio) v.reasons.push("fluxo comprador insuficiente ou indisponível");
+  if (x.change_m5 == null || !Number.isFinite(Number(x.change_m5))) v.reasons.push("variação de 5 min indisponível");
+  else if (Number(x.change_m5) > r.maxChangeM5) v.reasons.push("alta acelerada demais nos últimos 5 min");
   if (bu < se) v.reasons.push("vendedores dominando");
   if (v.priceGrowth != null && v.priceGrowth > r.maxPriceRun30) v.reasons.push("alta vertical demais");
   if (v.reasons.length) return v;
