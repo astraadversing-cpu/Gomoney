@@ -9,6 +9,7 @@ import {
   PUMP_RULES,
   pumpProfitCapUsd,
   pumpProfitTargetUsd,
+  pumpStopLossTriggerUsd,
   requiredMove,
   wilsonLower,
   type LiveSetup,
@@ -126,8 +127,12 @@ test("R$ 4 in dollars follows the quote", () => {
   assert.equal(pumpProfitTargetUsd(null), 0.71);
 });
 
-test("Sala Pump loss limit is R$7; percentage stop remains as backup", () => {
+test("legacy stop remains R$7 and new entries use an earlier R$5.50 trigger", () => {
   assert.equal(PUMP_EXIT.stopLossBrl, 7);
+  assert.equal(PUMP_EXIT.newEntryStopLossBrl, 5.5);
+  assert.equal(pumpStopLossTriggerUsd(5, "legacy position"), 1.4);
+  assert.equal(pumpStopLossTriggerUsd(5, "[risk-v2] new position"), 1.1);
+  assert.equal(pumpStopLossTriggerUsd(null, "[risk-v2] new position"), null);
   assert.equal(PUMP_EXIT.stopLoss, -0.2);
   assert.equal(PUMP_EXIT.maxHoldMin, 90);
 });
