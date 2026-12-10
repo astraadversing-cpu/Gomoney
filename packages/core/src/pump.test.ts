@@ -7,6 +7,7 @@ import {
   planPumpEntry,
   planPumpEntryDynamic,
   PUMP_RULES,
+  PUMP_EXIT,
   pumpProfitCapUsd,
   pumpProfitTargetUsd,
   pumpStopLossTriggerUsd,
@@ -62,7 +63,7 @@ test("growing pool and price near the high → setup B; +30%/+20% → A", () => 
 test("no setup: new coin, small pool, fell from the high, sellers, flat", () => {
   assert.ok(classifyPumpSetup(live({ pair_created_at: new Date(NOW - 20 * 60_000).toISOString() }), NOW).reasons.includes("moeda nova demais"));
   assert.ok(classifyPumpSetup(live({ l: 20_000, l30: 15_000 }), NOW).reasons.some((r) => r.startsWith("pool abaixo")));
-  assert.ok(classifyPumpSetup(live({ hi30: 0.0015 }), NOW).reasons.includes("caiu da máxima de 30 min"));
+  assert.ok(classifyPumpSetup(live({ hi30: 0.0015 }), NOW).reasons.includes("recuo excessivo desde a máxima de 30 min"));
   assert.ok(classifyPumpSetup(live({ hi30: 0.0012 }), NOW).reasons.includes("preço colado à máxima: aguardando recuo controlado"));
   assert.ok(classifyPumpSetup(live({ change_m5: 15 }), NOW).reasons.includes("alta acelerada demais nos últimos 5 min"));
   assert.ok(classifyPumpSetup(live({ p: 0.0015, p30: 0.001 }), NOW).reasons.includes("alta vertical demais"));
@@ -93,13 +94,14 @@ test("required move: US$ 3 on US$ 40 with 3% round trip ≈ 10.65%", () => {
   assert.ok(Math.abs(requiredMove(3, 40, 0.03) - 0.1065) < 1e-9);
 });
 
-test("plan: fixed R$ 4 target, about US$ 10 per trade, refused when the chance is too low", () => {
+test("plan: fixed target, about US$ 10 per trade, refused when the chance is too low", () => {
+  const testRules = { ...PUMP_RULES, minProbLower: 0.5 };
   for (const eq of [10, 30, 300]) {
-    const ok = planPumpEntry({ study: STUDY, group: "B", equityUsd: eq, freeUsd: eq, maxTargetUsd: 0.7, roundTrip: 0.03 });
+    const ok = planPumpEntry({ study: STUDY, group: "B", equityUsd: eq, freeUsd: eq, maxTargetUsd: 0.7, roundTrip: 0.03 }, testRules);
     assert.ok(ok.plan, ok.reason ?? "");
     assert.equal(ok.plan!.targetUsd, 0.7);
     assert.ok(ok.plan!.sizeUsd >= 5 && ok.plan!.sizeUsd <= 10, String(ok.plan!.sizeUsd));
-    assert.ok(ok.plan!.chance.lower >= 0.5 && ok.plan!.evUsd > 0);
+    assert.ok(ok.plan!.chance.lower >= testRules.minProbLower && ok.plan!.evUsd > 0);
   }
   const tiny = planPumpEntry({ study: STUDY, group: "B", equityUsd: 7, freeUsd: 7, maxTargetUsd: 0.7, roundTrip: 0.03 });
   assert.equal(tiny.plan, null);
@@ -111,19 +113,20 @@ test("plan: fixed R$ 4 target, about US$ 10 per trade, refused when the chance i
 });
 
 test("Sala Pump dynamically selects a study-backed objective instead of a fixed BRL target", () => {
-  const result = planPumpEntryDynamic({ study: STUDY, group: "B", equityUsd: 30, freeUsd: 30, roundTrip: 0.03 });
+  const testRules = { ...PUMP_RULES, minProbLower: 0.5 };
+  const result = planPumpEntryDynamic({ study: STUDY, group: "B", equityUsd: 30, freeUsd: 30, roundTrip: 0.03 }, testRules);
   assert.ok(result.plan, result.reason ?? "");
   assert.ok(result.plan!.targetUsd >= 0.2);
-  assert.ok(result.plan!.chance.lower >= 0.5);
+  assert.ok(result.plan!.chance.lower >= testRules.minProbLower);
   assert.ok(result.plan!.evUsd > 0);
   assert.ok(STUDY.groups[1]!.r.includes(result.plan!.move));
   const expected = Math.floor((result.plan!.sizeUsd * (result.plan!.move - 0.03) - 2 * PUMP_RULES.feeUsd) * 100) / 100;
   assert.equal(result.plan!.targetUsd, expected);
 });
 
-test("R$ 4 in dollars follows the quote", () => {
-  assert.equal(pumpProfitTargetUsd(5), 0.8);
-  assert.equal(pumpProfitCapUsd(5), 0.8);
+test("R$ 3 in dollars follows the quote", () => {
+  assert.equal(pumpProfitTargetUsd(5), 0.6);
+  assert.equal(pumpProfitCapUsd(5), 0.6);
   assert.equal(pumpProfitTargetUsd(null), 0.71);
 });
 
