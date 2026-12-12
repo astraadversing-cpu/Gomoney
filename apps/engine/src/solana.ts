@@ -108,7 +108,7 @@ export class SolanaRpc {
   }
 
   latestBlockhash() {
-    return this.call<{ value: { blockhash: string; lastValidBlockHeight: number } }>("getLatestBlockhash", [{ commitment: "finalized" }]);
+    return this.call<{ value: { blockhash: string; lastValidBlockHeight: number } }>("getLatestBlockhash", [{ commitment: "confirmed" }]);
   }
 
   sendRaw(base64: string) {
