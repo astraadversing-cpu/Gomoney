@@ -334,8 +334,25 @@ export class WalletService {
     tx.sign(kp);
     const signature = bs58.encode(tx.signature!);
     await onSignature(signature);
-    await this.rpc.sendRaw(tx.serialize().toString("base64"));
-    return { signature, tx: await this.rpc.waitFinalized(signature, 120_000) };
+    // Rebroadcast the same signed transaction until it lands or the blockhash expires.
+    // A single sendTransaction is routinely dropped by RPC nodes; without rebroadcast the
+    // transaction expires unseen and withdrawals fail as "não chegou à rede (expirada)".
+    const raw = tx.serialize().toString("base64");
+    const deadline = Date.now() + 100_000;
+    let sends = 0;
+    while (Date.now() < deadline) {
+      sends++;
+      try {
+        await this.rpc.sendRaw(raw);
+      } catch (e) {
+        this.log("warn", "envio de transação recusado pelo RPC; reenviando", { signature: `${signature.slice(0, 8)}…`, sends, error: (e as Error).message.slice(0, 200) });
+      }
+      const s = await this.rpc.status(signature).catch(() => null);
+      if (s?.err || s?.confirmationStatus === "confirmed" || s?.confirmationStatus === "finalized") break;
+      await sleep(2_000);
+    }
+    this.log("info", "transação enviada (com reenvios até pousar)", { signature: `${signature.slice(0, 8)}…`, sends });
+    return { signature, tx: await this.rpc.waitFinalized(signature, 60_000) };
   }
 
   /**
